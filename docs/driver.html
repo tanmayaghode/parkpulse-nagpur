@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ParkPulse Nagpur — Quick Driver View | Streamux AI</title>
+  <link rel="icon" type="image/jpeg" href="./static/brand/streamux-mark.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./static/css/styles.css" />
+  <style>
+    body { padding-bottom: 40px; }
+    .driver-wrap { max-width: 540px; margin: 0 auto; padding: 14px 14px 28px; }
+    .driver-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 14px;
+    }
+    .lang-group { display: flex; gap: 4px; background: var(--bg-card); padding: 3px; border-radius: 10px; border: 1px solid var(--border-light); }
+    .lang-btn {
+      border: none; background: transparent; padding: 6px 10px; border-radius: 8px;
+      font-family: inherit; font-size: 0.78rem; font-weight: 800; color: var(--text-muted); cursor: pointer;
+    }
+    .lang-btn.active { background: var(--primary-blue); color: #FFFFFF; }
+    .hero-signal {
+      border-radius: 22px; padding: 26px 20px; text-align: center; color: #FFFFFF;
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16); margin-bottom: 14px;
+      transition: background 0.3s ease;
+    }
+    .hero-signal.good { background: linear-gradient(135deg, #059669 0%, #10B981 100%); }
+    .hero-signal.warn { background: linear-gradient(135deg, #D97706 0%, #F59E0B 100%); }
+    .hero-signal.full { background: linear-gradient(135deg, #B91C1C 0%, #EF4444 100%); }
+    .signal-count { font-size: 5.2rem; font-weight: 800; line-height: 0.95; letter-spacing: -0.04em; }
+    .signal-sub { font-size: 1.05rem; font-weight: 800; margin-top: 6px; opacity: 0.96; }
+    .signal-turn {
+      margin-top: 14px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(255, 255, 255, 0.20); font-size: 0.92rem; font-weight: 700;
+      display: inline-flex; align-items: center; gap: 8px;
+    }
+    .lane-btn-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+    .lane-pill-btn {
+      border: 1.5px solid var(--border-light); background: var(--bg-card); color: var(--text-main);
+      padding: 10px 6px; border-radius: 12px; font-family: inherit; font-size: 0.78rem; font-weight: 800;
+      cursor: pointer; text-align: center;
+    }
+    .lane-pill-btn.active { border-color: var(--primary-blue); background: var(--badge-blue-bg); color: var(--primary-blue); }
+    .big-action {
+      width: 100%; padding: 14px; border-radius: 14px; font-size: 0.96rem; font-weight: 800;
+      border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="driver-wrap">
+    <div class="driver-header">
+      <div class="brand-logo-wrap">
+        <img src="./static/brand/streamux-logo.png" alt="Streamux AI" style="height:26px;" />
+      </div>
+      <div class="lang-group" role="group" aria-label="Language selector">
+        <button class="lang-btn active" data-lang="en">EN</button>
+        <button class="lang-btn" data-lang="mr">मराठी</button>
+        <button class="lang-btn" data-lang="hi">हिंदी</button>
+      </div>
+    </div>
+
+    <div class="lane-btn-row" id="drvLaneButtons"></div>
+
+    <div class="hero-signal good" id="drvHero">
+      <div id="drvStatusLabel" style="font-size:0.84rem;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;opacity:0.92;">PARK HERE · FREE SPACE</div>
+      <div class="signal-count mono" id="drvCount">--</div>
+      <div class="signal-sub" id="drvCountSub">Checking live camera...</div>
+      <div class="signal-turn" id="drvTurnHint">--</div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+      <button class="big-action" id="drvSpeakBtn" style="background:var(--primary-blue);color:#FFFFFF;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        <span id="drvSpeakLabel">Hear Directions</span>
+      </button>
+      <a href="./index.html" class="big-action" style="background:var(--bg-card);color:var(--text-main);border:1.5px solid var(--border-light);">
+        <span id="drvDashLabel">Full Map &amp; Cam</span>
+      </a>
+    </div>
+
+    <!-- Ultra-clean compact info card -->
+    <div class="card" style="margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong id="drvFreshnessTitle" style="font-size:0.84rem;">Live Verification</strong>
+        <span class="badge badge-teal mono" id="drvAgeBadge">--</span>
+      </div>
+      <div id="drvSafetyRow" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
+      <div id="drvBestBay" style="font-size:0.86rem;font-weight:700;color:var(--text-main);background:var(--bg-card-alt);padding:10px 12px;border-radius:10px;"></div>
+    </div>
+
+    <!-- Tiny instant photo proof so drivers TRUST it -->
+    <div class="card" style="margin-bottom:12px;padding:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong style="font-size:0.82rem;" id="drvProofTitle">Latest Camera Proof</strong>
+        <span class="mono" style="font-size:0.70rem;color:var(--text-dim);" id="drvCamMeta">--</span>
+      </div>
+      <div class="camera-stage" style="aspect-ratio:16/9;">
+        <img id="drvImg" src="" alt="Latest parking camera image" />
+        <svg id="drvSvg" class="camera-svg-overlay" viewBox="0 0 1 1" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+
+    <!-- Next alternative if full -->
+    <div class="card" style="padding:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+      <div>
+        <div style="font-size:0.72rem;font-weight:700;color:var(--text-dim);text-transform:uppercase;" id="drvAltTitle">Alternative Side Lane</div>
+        <div style="font-size:0.92rem;font-weight:800;margin-top:2px;" id="drvAltName">--</div>
+      </div>
+      <button class="btn btn-secondary" id="drvAltBtn">Switch →</button>
+    </div>
+
+    <div style="text-align:center;margin-top:16px;font-size:0.72rem;color:var(--text-dim);">
+      No app login needed · Scan roadside QR code · Powered by <strong>Streamux AI</strong>
+    </div>
+  </div>
+
+  <script>
+    const I18N = {
+      en: {
+        free_sub: (a, t, w) => `${a} of ${t} spots free · ${w}m walk`,
+        good: 'PARK HERE · SPACE AVAILABLE',
+        warn: 'FILLING FAST · LIMITED SPOTS',
+        full: 'NEARLY FULL · TRY NEXT LANE',
+        speak: 'Hear Directions',
+        dash: 'Full Map & Cam',
+        fresh: 'Live Verification',
+        proof: 'Latest Camera Proof',
+        alt: 'Alternative Side Lane',
+        best: (c) => `Best open cluster: Bays ${c.join(', ')}`,
+        nobest: 'Individual free spots visible below',
+        speech: (name, a, w, turn) => `${name}. ${a} parking spots are free right now. Walk ${w} meters to main street. ${turn}.`
+      },
+      mr: {
+        free_sub: (a, t, w) => `${t} पैकी ${a} जागा रिकाम्या · ${w} मी. चालत`,
+        good: 'येथे पार्क करा · जागा उपलब्ध',
+        warn: 'लवकर भरत आहे · मोजक्या जागा',
+        full: 'जवळपास पूर्ण · पुढील गल्ली पहा',
+        speak: 'आवाजात माहिती ऐका',
+        dash: 'संपूर्ण नकाशा पहा',
+        fresh: 'थेट कॅमेरा पडताळणी',
+        proof: 'ताजे कॅमेरा दृश्य',
+        alt: 'पर्यायी उपगल्ली',
+        best: (c) => `सर्वात मोकळी जागा: बे ${c.join(', ')}`,
+        nobest: 'खालील कॅमेरा फोटोत हिरव्या जागा पहा',
+        speech: (name, a, w, turn) => `${name}. सध्या ${a} पार्किंग जागा रिकाम्या आहेत. मुख्य रस्त्यापासून ${w} मीटर. ${turn}.`
+      },
+      hi: {
+        free_sub: (a, t, w) => `${t} में से ${a} जगह खाली · ${w} मी. पैदल`,
+        good: 'यहाँ पार्क करें · जगह उपलब्ध है',
+        warn: 'तेज़ी से भर रही है · कम जगह',
+        full: 'लगभग फुल · अगली गली देखें',
+        speak: 'बोलकर दिशा सुनें',
+        dash: 'पूरा नक्शा देखें',
+        fresh: 'लाइव कैमरा सत्यापन',
+        proof: 'ताज़ा कैमरा प्रूफ',
+        alt: 'वैकल्पिक साइड लेन',
+        best: (c) => `सबसे अच्छी खाली जगह: बे ${c.join(', ')}`,
+        nobest: 'नीचे फोटो में हरी जगहें देखें',
+        speech: (name, a, w, turn) => `${name}. अभी ${a} पार्किंग जगह खाली हैं। मुख्य सड़क से ${w} मीटर। ${turn}.`
+      }
+    };
+
+    let state = null;
+    let activeId = new URLSearchParams(location.search).get('lane') || 'sitabuldi';
+    let lang = 'en';
+
+    function render() {
+      if (!state) return;
+      const t = I18N[lang];
+      const lanes = state.lanes;
+      const lane = lanes.find(l => l.id === activeId) || lanes[0];
+      activeId = lane.id;
+      const lat = lane.latest;
+
+      document.getElementById('drvLaneButtons').innerHTML = lanes.map(l => {
+        const av = l.latest ? l.latest.available_count : '–';
+        return `<button class="lane-pill-btn ${l.id === activeId ? 'active' : ''}" data-lid="${l.id}">
+          ${l.name.split(' ')[0]}<br><span class="mono" style="color:${l.latest && l.latest.available_count > 3 ? 'var(--free-dark)' : 'var(--warn-dark)'};">${av} free</span>
+        </button>`;
+      }).join('');
+      document.querySelectorAll('[data-lid]').forEach(btn => {
+        btn.onclick = () => { activeId = btn.dataset.lid; render(); };
+      });
+
+      document.getElementById('drvSpeakLabel').textContent = t.speak;
+      document.getElementById('drvDashLabel').textContent = t.dash;
+      document.getElementById('drvFreshnessTitle').textContent = t.fresh;
+      document.getElementById('drvProofTitle').textContent = t.proof;
+      document.getElementById('drvAltTitle').textContent = t.alt;
+
+      const hero = document.getElementById('drvHero');
+      hero.className = 'hero-signal';
+      if (!lat) {
+        hero.classList.add('warn');
+        document.getElementById('drvCount').textContent = '...';
+        document.getElementById('drvCountSub').textContent = 'Running first live check...';
+        return;
+      }
+
+      const ratio = lat.available_count / Math.max(1, lat.total_count);
+      if (ratio >= 0.25) {
+        hero.classList.add('good');
+        document.getElementById('drvStatusLabel').textContent = t.good;
+      } else if (lat.available_count >= 2) {
+        hero.classList.add('warn');
+        document.getElementById('drvStatusLabel').textContent = t.warn;
+      } else {
+        hero.classList.add('full');
+        document.getElementById('drvStatusLabel').textContent = t.full;
+      }
+
+      document.getElementById('drvCount').textContent = lat.available_count;
+      document.getElementById('drvCountSub').textContent = t.free_sub(lat.available_count, lat.total_count, lane.walk_meters);
+      document.getElementById('drvTurnHint').textContent = '➜ ' + (lane.turn_hint[lang] || lane.turn_hint.en);
+
+      const age = Math.max(0, Math.round(Date.now()/1000 - lat.scanned_epoch));
+      document.getElementById('drvAgeBadge').textContent = `Checked ${age}s ago`;
+      document.getElementById('drvSafetyRow').innerHTML = (lane.safety_tags || []).map(s => `<span class="badge badge-blue">${s}</span>`).join('');
+      const clust = lat.recommended_cluster || [];
+      document.getElementById('drvBestBay').textContent = clust.length ? t.best(clust) : t.nobest;
+
+      document.getElementById('drvImg').src = lat.image_url;
+      document.getElementById('drvCamMeta').textContent = `${lane.camera_id} · ${lat.weather}`;
+      const svg = document.getElementById('drvSvg');
+      svg.innerHTML = lat.bays.map(b => {
+        const pts = b.polygon.map(p => p.join(',')).join(' ');
+        const fill = b.status === 'available' ? 'rgba(16,185,129,0.38)' : 'rgba(239,68,68,0.28)';
+        const stroke = b.status === 'available' ? '#10B981' : '#EF4444';
+        return `<polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="0.003"/>`;
+      }).join('');
+
+      const altLane = lanes.find(l => l.id === lane.nearest_alt_lane) || lanes[0];
+      const altAv = altLane.latest ? altLane.latest.available_count : '–';
+      document.getElementById('drvAltName').textContent = `${altLane.names_i18n[lang] || altLane.name} · ${altAv} free (${lane.alt_distance_km} km)`;
+      document.getElementById('drvAltBtn').onclick = () => { activeId = altLane.id; render(); };
+    }
+
+    document.querySelectorAll('.lang-btn').forEach(btn => {
+      btn.onclick = () => {
+        lang = btn.dataset.lang;
+        document.querySelectorAll('.lang-btn').forEach(b => b.classList.toggle('active', b === btn));
+        render();
+      };
+    });
+
+    document.getElementById('drvSpeakBtn').onclick = () => {
+      if (!state || !('speechSynthesis' in window)) return;
+      const lane = state.lanes.find(l => l.id === activeId);
+      if (!lane || !lane.latest) return;
+      const text = I18N[lang].speech(lane.names_i18n[lang] || lane.name, lane.latest.available_count, lane.walk_meters, lane.turn_hint[lang] || lane.turn_hint.en);
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang === 'hi' ? 'hi-IN' : (lang === 'mr' ? 'mr-IN' : 'en-IN');
+      speechSynthesis.speak(u);
+    };
+
+    async function load() {
+      const r = await fetch('./data/static_state.json');
+      state = await r.json();
+      state.lanes.forEach(l => { if (l.snapshots && l.snapshots.length) { const i = Math.floor(Date.now()/60000) % l.snapshots.length; l.latest = Object.assign({}, l.snapshots[i], { scanned_epoch: Date.now()/1000 }); } });
+      render();
+    }
+    load();
+    setInterval(load, 10000);
+    setInterval(() => {
+      if (!state) return;
+      const lane = state.lanes.find(l => l.id === activeId);
+      if (lane && lane.latest) {
+        const age = Math.max(0, Math.round(Date.now()/1000 - lane.latest.scanned_epoch));
+        document.getElementById('drvAgeBadge').textContent = `Checked ${age}s ago`;
+      }
+    }, 1000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,588 @@
+{
+  "city": "Nagpur, Maharashtra",
+  "project": "ParkPulse Nagpur",
+  "brand": "Streamux AI",
+  "lanes": [
+    {
+      "id": "sitabuldi",
+      "camera_id": "CAM-NGP-01",
+      "name": "Sitabuldi Side Lane",
+      "full_name": "Sitabuldi \u2014 Variety Square Side Lane",
+      "names_i18n": {
+        "en": "Sitabuldi Side Lane",
+        "mr": "\u0938\u0940\u0924\u093e\u092c\u0930\u094d\u0921\u0940 \u0909\u092a\u0917\u0932\u094d\u0932\u0940 (\u0935\u094d\u0939\u0930\u093e\u092f\u091f\u0940 \u091a\u094c\u0915)",
+        "hi": "\u0938\u0940\u0924\u093e\u092c\u0930\u094d\u0921\u0940 \u0938\u093e\u0907\u0921 \u0932\u0947\u0928 (\u0935\u0948\u0930\u093e\u092f\u091f\u0940 \u091a\u094c\u0915)"
+      },
+      "main_street": "Sitabuldi Main Rd (Variety Sq \u2192 Rani Jhansi Sq)",
+      "main_street_short": "Sitabuldi Main Rd",
+      "ward": "NMC Zone 4 (Dharampeth/Sitabuldi)",
+      "walk_meters": 45,
+      "walk_minutes": 1,
+      "turn_hint": {
+        "en": "Turn LEFT 45m before Variety Sq signal",
+        "mr": "\u0935\u094d\u0939\u0930\u093e\u092f\u091f\u0940 \u091a\u094c\u0915 \u0938\u093f\u0917\u094d\u0928\u0932\u091a\u094d\u092f\u093e \u096a\u096b \u092e\u0940. \u0906\u0927\u0940 \u0921\u093e\u0935\u0940\u0915\u0921\u0947 \u0935\u0933\u093e",
+        "hi": "\u0935\u0948\u0930\u093e\u092f\u091f\u0940 \u091a\u094c\u0915 \u0938\u093f\u0917\u094d\u0928\u0932 \u0938\u0947 45 \u092e\u0940. \u092a\u0939\u0932\u0947 \u092c\u093e\u090f\u0901 \u092e\u0941\u0921\u093c\u0947\u0902"
+      },
+      "legal_status": "NMC Authorised \u00b7 Free Pilot",
+      "two_wheeler_note": "Bays 16\u201321 marked compact / 2-wheeler friendly",
+      "safety_tags": [
+        "LED Streetlit",
+        "CCTV Active",
+        "Smooth Asphalt"
+      ],
+      "nearby_landmark": "Variety Square Metro (120m)",
+      "nearest_alt_lane": "dharampeth",
+      "alt_distance_km": 1.6,
+      "feed_attribution": "Sitabuldi pilot lane camera view (44 mapped bays)",
+      "coords": {
+        "lat": 21.1432,
+        "lng": 79.0821
+      },
+      "twin_layout": "sitabuldi_rows",
+      "row_groups": [
+        {
+          "label": "Upper Curb Row (6)",
+          "ids": [
+            39,
+            40,
+            41,
+            42,
+            43,
+            44
+          ]
+        },
+        {
+          "label": "West Inner Rows (13)",
+          "ids": [
+            28,
+            27,
+            26,
+            25,
+            24,
+            23,
+            22,
+            21,
+            20,
+            19,
+            18,
+            17,
+            16
+          ]
+        },
+        {
+          "label": "East Inner Row (5)",
+          "ids": [
+            15,
+            14,
+            13,
+            12,
+            11
+          ]
+        },
+        {
+          "label": "Center Curb Row (10)",
+          "ids": [
+            9,
+            8,
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            10
+          ]
+        },
+        {
+          "label": "Far-Left & Far-Right Curb (10)",
+          "ids": [
+            35,
+            36,
+            37,
+            38,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34
+          ]
+        }
+      ],
+      "compact_ids": [
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ]
+    },
+    {
+      "id": "dharampeth",
+      "camera_id": "CAM-NGP-02",
+      "name": "Dharampeth Cross Lane",
+      "full_name": "Dharampeth \u2014 West High Court Cross Lane",
+      "names_i18n": {
+        "en": "Dharampeth Cross Lane",
+        "mr": "\u0927\u0930\u092e\u092a\u0947\u0920 \u0915\u094d\u0930\u0949\u0938 \u0932\u0947\u0928 (\u0935\u0947\u0938\u094d\u091f \u0939\u093e\u092f\u0915\u094b\u0930\u094d\u091f)",
+        "hi": "\u0927\u0930\u092e\u092a\u0947\u0920 \u0915\u094d\u0930\u0949\u0938 \u0932\u0947\u0928 (\u0935\u0947\u0938\u094d\u091f \u0939\u093e\u0908\u0915\u094b\u0930\u094d\u091f)"
+      },
+      "main_street": "West High Court Rd (Shankar Nagar \u2192 Law College)",
+      "main_street_short": "WHC Road",
+      "ward": "NMC Zone 2 (Dharampeth)",
+      "walk_meters": 60,
+      "walk_minutes": 1,
+      "turn_hint": {
+        "en": "Take 2nd RIGHT lane beside Traffic Booth",
+        "mr": "\u091f\u094d\u0930\u0945\u092b\u093f\u0915 \u092c\u0942\u0925\u0936\u0947\u091c\u093e\u0930\u091a\u0940 \u0926\u0941\u0938\u0930\u0940 \u0909\u091c\u0935\u0940 \u0917\u0932\u094d\u0932\u0940 \u0918\u094d\u092f\u093e",
+        "hi": "\u091f\u094d\u0930\u0948\u092b\u093f\u0915 \u092c\u0942\u0925 \u0915\u0947 \u092c\u0917\u0932 \u0938\u0947 \u0926\u0942\u0938\u0930\u0940 \u0926\u093e\u0908\u0902 \u0917\u0932\u0940 \u0932\u0947\u0902"
+      },
+      "legal_status": "NMC Authorised \u00b7 Free Pilot",
+      "two_wheeler_note": "Shaded bays 1\u201310 ideal for daytime 2W & cars",
+      "safety_tags": [
+        "Tree-Shaded",
+        "CCTV Active",
+        "Shopkeeper Watch"
+      ],
+      "nearby_landmark": "Traffic Park / Dharampeth Market (150m)",
+      "nearest_alt_lane": "sadar",
+      "alt_distance_km": 2.1,
+      "feed_attribution": "Dharampeth cross lane camera view (48 mapped bays)",
+      "coords": {
+        "lat": 21.1404,
+        "lng": 79.0628
+      },
+      "twin_layout": "dharampeth_rows",
+      "row_groups": [
+        {
+          "label": "West Planter Curb (5)",
+          "ids": [
+            44,
+            45,
+            46,
+            47,
+            48
+          ]
+        },
+        {
+          "label": "West Lane Row (11)",
+          "ids": [
+            10,
+            9,
+            8,
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            41
+          ]
+        },
+        {
+          "label": "Center Median Row (10)",
+          "ids": [
+            20,
+            19,
+            18,
+            17,
+            16,
+            15,
+            14,
+            13,
+            12,
+            11
+          ]
+        },
+        {
+          "label": "East Lower Row (9)",
+          "ids": [
+            29,
+            28,
+            27,
+            26,
+            25,
+            24,
+            23,
+            22,
+            21
+          ]
+        },
+        {
+          "label": "East Shaded & Outer Curb (13)",
+          "ids": [
+            37,
+            36,
+            35,
+            34,
+            33,
+            32,
+            31,
+            30,
+            40,
+            39,
+            38,
+            42,
+            43
+          ]
+        }
+      ],
+      "compact_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ]
+    },
+    {
+      "id": "sadar",
+      "camera_id": "CAM-NGP-03",
+      "name": "Sadar Back Lane",
+      "full_name": "Sadar \u2014 Residency Road Back Lane",
+      "names_i18n": {
+        "en": "Sadar Back Lane",
+        "mr": "\u0938\u0926\u0930 \u092c\u0945\u0915 \u0932\u0947\u0928 (\u0930\u0947\u0938\u093f\u0921\u0947\u0928\u094d\u0938\u0940 \u0930\u094b\u0921)",
+        "hi": "\u0938\u0926\u0930 \u092c\u0948\u0915 \u0932\u0947\u0928 (\u0930\u0947\u0938\u0940\u0921\u0947\u0902\u0938\u0940 \u0930\u094b\u0921)"
+      },
+      "main_street": "Residency Rd (Liberty Sq \u2192 Mount Rd)",
+      "main_street_short": "Residency Rd",
+      "ward": "NMC Zone 7 (Sadar/Mangalwari)",
+      "walk_meters": 75,
+      "walk_minutes": 1.5,
+      "turn_hint": {
+        "en": "Enter rear alley behind Liberty Cinema signal",
+        "mr": "\u0932\u093f\u092c\u0930\u094d\u091f\u0940 \u0938\u093f\u0928\u0947\u092e\u093e \u0938\u093f\u0917\u094d\u0928\u0932\u092e\u093e\u0917\u091a\u094d\u092f\u093e \u0917\u0932\u094d\u0932\u0940\u0924 \u092a\u094d\u0930\u0935\u0947\u0936 \u0915\u0930\u093e",
+        "hi": "\u0932\u093f\u092c\u0930\u094d\u091f\u0940 \u0938\u093f\u0928\u0947\u092e\u093e \u0938\u093f\u0917\u094d\u0928\u0932 \u0915\u0947 \u092a\u0940\u091b\u0947 \u0935\u093e\u0932\u0940 \u0917\u0932\u0940 \u092e\u0947\u0902 \u091c\u093e\u090f\u0901"
+      },
+      "legal_status": "NMC Authorised \u00b7 Large Lot",
+      "two_wheeler_note": "Row E (89\u2013100) closest to Residency Rd exit",
+      "safety_tags": [
+        "High Capacity",
+        "All-Weather",
+        "Wide Turning Radius"
+      ],
+      "nearby_landmark": "Liberty Square / Sadar Bazaar (90m)",
+      "nearest_alt_lane": "sitabuldi",
+      "alt_distance_km": 1.9,
+      "feed_attribution": "Sadar back-lane full lot camera view (214 mapped bays)",
+      "coords": {
+        "lat": 21.1605,
+        "lng": 79.0805
+      },
+      "twin_layout": "sadar_grid",
+      "row_groups": [
+        {
+          "label": "North Edge Row (24)",
+          "ids": [
+            101,
+            102,
+            103,
+            104,
+            105,
+            106,
+            107,
+            108,
+            109,
+            110,
+            111,
+            112,
+            113,
+            114,
+            115,
+            116,
+            117,
+            118,
+            119,
+            120,
+            121,
+            122,
+            123,
+            124
+          ]
+        },
+        {
+          "label": "North-Upper Row (26)",
+          "ids": [
+            125,
+            126,
+            127,
+            128,
+            129,
+            130,
+            131,
+            132,
+            133,
+            134,
+            135,
+            136,
+            137,
+            138,
+            139,
+            140,
+            141,
+            142,
+            143,
+            144,
+            145,
+            146,
+            147,
+            148,
+            149,
+            150
+          ]
+        },
+        {
+          "label": "Upper-Center Row (27)",
+          "ids": [
+            151,
+            152,
+            153,
+            154,
+            155,
+            156,
+            157,
+            158,
+            159,
+            160,
+            161,
+            162,
+            163,
+            164,
+            165,
+            166,
+            167,
+            168,
+            169,
+            170,
+            171,
+            172,
+            173,
+            174,
+            175,
+            176,
+            177
+          ]
+        },
+        {
+          "label": "Row A Full (30)",
+          "ids": [
+            178,
+            179,
+            180,
+            181,
+            182,
+            183,
+            184,
+            185,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22
+          ]
+        },
+        {
+          "label": "Row B Full (28)",
+          "ids": [
+            186,
+            187,
+            188,
+            189,
+            190,
+            191,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44
+          ]
+        },
+        {
+          "label": "Row C Full (27)",
+          "ids": [
+            192,
+            193,
+            194,
+            195,
+            196,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66
+          ]
+        },
+        {
+          "label": "Row D Full (24)",
+          "ids": [
+            197,
+            198,
+            67,
+            68,
+            69,
+            70,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76,
+            77,
+            78,
+            79,
+            80,
+            81,
+            82,
+            83,
+            84,
+            85,
+            86,
+            87,
+            88
+          ]
+        },
+        {
+          "label": "Entry Row E Full (20)",
+          "ids": [
+            89,
+            90,
+            91,
+            92,
+            93,
+            94,
+            95,
+            96,
+            97,
+            98,
+            99,
+            100,
+            199,
+            200,
+            201,
+            202,
+            203,
+            204,
+            205,
+            206
+          ]
+        },
+        {
+          "label": "East Curb & Corner Bays (8)",
+          "ids": [
+            207,
+            208,
+            209,
+            210,
+            211,
+            212,
+            213,
+            214
+          ]
+        }
+      ],
+      "compact_ids": [
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100
+      ]
+    }
+  ],
+  "rollout_phases": [
+    {
+      "phase": "Phase 1 \u00b7 Micro-Pilot",
+      "timeline": "Weeks 1\u20134",
+      "scope": "3 side lanes (Sitabuldi, Dharampeth, Sadar)",
+      "cameras": "3 existing NMC / shopkeeper cameras (or \u20b93,200 outdoor Wi-Fi cams)",
+      "hardware_inr": "\u20b90 \u2013 \u20b99,600",
+      "monthly_ai_inr": "~\u20b9260 \u2013 \u20b91,850 (with Smart Skip)",
+      "goal": "Confirm >95% spot accuracy, QR usage & drop in main-street parking"
+    },
+    {
+      "phase": "Phase 2 \u00b7 Corridor Scale",
+      "timeline": "Months 2\u20134",
+      "scope": "30 lanes across Sitabuldi, Dharampeth, Sadar & Mahal",
+      "cameras": "Reuse existing city cameras + 12 low-cost outdoor cams",
+      "hardware_inr": "\u20b938,400 \u2013 \u20b975,000 (incl. 6 solar LED boards)",
+      "monthly_ai_inr": "~\u20b97,800 \u2013 \u20b918,500",
+      "goal": "Cut peak-hour main-street cruising by 25\u201335%"
+    },
+    {
+      "phase": "Phase 3 \u00b7 City-Wide Nagpur",
+      "timeline": "Months 5\u201312",
+      "scope": "300 lanes across 10 NMC Zones",
+      "cameras": "Existing city network + Smart Skip savings",
+      "hardware_inr": "Phased ward-budget CAPEX",
+      "monthly_ai_inr": "~\u20b978,000 \u2013 \u20b91,65,000",
+      "goal": "City-wide live feed for navigation apps, NMC & traffic police"
+    }
+  ]
+}

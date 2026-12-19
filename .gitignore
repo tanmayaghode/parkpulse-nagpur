@@ -1,0 +1,21 @@
+# Secrets & local credentials - NEVER commit
+bedrock-long-term-api-key.csv
+github.txt
+*.csv.key
+.env
+.env.*
+!.env.example
+
+# Python / Node artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+node_modules/
+.DS_Store
+
+# Runtime state & logs
+data/runtime/
+*.log
+*.tmp

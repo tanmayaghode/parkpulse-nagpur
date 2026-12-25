@@ -161,6 +161,7 @@ class ParkPulseHandler(BaseHTTPRequestHandler):
                     active_lane_id=body.get("active_lane_id"),
                     motion_threshold=body.get("motion_threshold"),
                     overstay_threshold=body.get("overstay_threshold"),
+                    np_alert_threshold=body.get("np_alert_threshold"),
                 )
                 return self._send_json({"ok": True, "meta": meta})
 

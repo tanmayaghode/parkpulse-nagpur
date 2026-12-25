@@ -237,14 +237,20 @@
       document.getElementById('drvImg').src = lat.image_url;
       document.getElementById('drvCamMeta').textContent = `${lane.camera_id} · ${lat.weather}`;
       const npNotice = document.getElementById('drvNpNotice');
+      const npThr = (state.meta && Number(state.meta.np_alert_threshold)) || 2;
       const npViolations = (lat.no_parking_zones || []).filter(z => z.status === 'violation');
       if (npViolations.length) {
+        const z = npViolations[0];
+        const confirmed = Math.max(1, Number(z.stay_streak || 1)) >= npThr;
         npNotice.className = 'np-notice show';
+        npNotice.style.background = confirmed ? 'rgba(249,115,22,0.14)' : 'rgba(245,158,11,0.14)';
+        npNotice.style.borderColor = confirmed ? 'rgba(249,115,22,0.45)' : 'rgba(245,158,11,0.45)';
+        npNotice.style.color = confirmed ? '#C2410C' : '#92400E';
         npNotice.textContent = lang === 'mr'
-          ? '⛔ नो-पार्किंग लेनमध्ये वाहन थांबले आहे — कृपया रस्ता मोकळा ठेवा'
+          ? (confirmed ? 'नो-पार्किंग लेनमध्ये वाहन थांबले आहे — कृपया रस्ता मोकळा ठेवा' : 'नो-पार्किंग लेनवर लक्ष आहे — फक्त हिरव्या जागा वापरा')
           : lang === 'hi'
-            ? '⛔ नो-पार्किंग लेन में वाहन खड़ा है — कृपया रास्ता खाली रखें'
-            : `⛔ Vehicle blocking ${npViolations[0].name} — please park inside green bays only`;
+            ? (confirmed ? 'नो-पार्किंग लेन में वाहन खड़ा है — कृपया रास्ता खाली रखें' : 'नो-पार्किंग लेन पर निगरानी है — केवल हरी जगह उपयोग करें')
+            : (confirmed ? `Loitering alert: vehicle blocking ${z.name} (>1 min) — park in green bays only` : `Watching ${z.name}: vehicle stopped outside parking bay`);
       } else {
         npNotice.className = 'np-notice';
       }

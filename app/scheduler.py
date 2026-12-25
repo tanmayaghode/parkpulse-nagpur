@@ -40,6 +40,7 @@ class ParkingStateManager:
         self.inference_mode = os.environ.get("INFERENCE_MODE", "auto").strip() or "auto"
         self.motion_threshold = get_motion_threshold()
         self.overstay_threshold = max(2, min(10, int(os.environ.get("OVERSTAY_THRESHOLD", "4"))))
+        self.np_alert_threshold = max(1, min(5, int(os.environ.get("NP_ALERT_THRESHOLD", "2"))))
         self.auto_enabled = True
 
         self.active_lane_id = self.lanes_cfg["lanes"][0]["id"]
@@ -86,6 +87,7 @@ class ParkingStateManager:
             self.total_cost_usd = float(saved.get("total_cost_usd", 0.0))
             self.total_skipped_motion = int(saved.get("total_skipped_motion", 0))
             self.overstay_threshold = max(2, min(10, int(saved.get("overstay_threshold", self.overstay_threshold))))
+            self.np_alert_threshold = max(1, min(5, int(saved.get("np_alert_threshold", self.np_alert_threshold))))
             self.citizen_reports = saved.get("citizen_reports", [])[-50:]
             self.custom_uploads = saved.get("custom_uploads", [])[-10:]
         except Exception:
@@ -101,6 +103,7 @@ class ParkingStateManager:
                 "total_cost_usd": round(self.total_cost_usd, 6),
                 "total_skipped_motion": self.total_skipped_motion,
                 "overstay_threshold": self.overstay_threshold,
+                "np_alert_threshold": self.np_alert_threshold,
                 "citizen_reports": self.citizen_reports[-50:],
                 "custom_uploads": self.custom_uploads[-10:],
             }
@@ -278,18 +281,19 @@ class ParkingStateManager:
         return f"{prefix} is currently being rechecked automatically."
 
     @staticmethod
-    def _explain_no_parking_zone(z: Dict[str, Any]) -> str:
+    def _explain_no_parking_zone(z: Dict[str, Any], np_alert_threshold: int = 2) -> str:
         zid = z.get("id", "NP-1")
         name = z.get("name", "No-Parking Zone")
         st = z.get("status", "unknown")
         conf = int(z.get("confidence", 0))
         streak = int(z.get("stay_streak", 0))
         if st == "violation":
-            if streak >= 2:
-                return f"{name} ({zid}) has a vehicle stopped for {streak} consecutive checks — blocking the lane unnecessarily ({conf}% confidence)."
-            return f"{name} ({zid}) has a vehicle stopped inside a No-Parking zone ({conf}% confidence)."
+            if streak >= np_alert_threshold:
+                mins = f"{streak} checks (~{streak} min)" if streak > 1 else "1st check"
+                return f"{name} ({zid}) has a vehicle staying across {mins} — not a parking spot and blocking the lane ({conf}% confidence)."
+            return f"{name} ({zid}) detected a stopped vehicle on check #{max(1, streak)} — watching automatically in case it stays beyond 1 minute ({conf}% confidence)."
         if st == "clear":
-            return f"{name} ({zid}) is completely clear — no vehicle blocking the lane ({conf}% confidence)."
+            return f"{name} ({zid}) is completely clear — no idle or parked vehicle blocking the lane ({conf}% confidence)."
         return f"{name} ({zid}) was just added — ready for the next automatic check."
 
     @staticmethod
@@ -297,6 +301,7 @@ class ParkingStateManager:
         lane_cfg: Dict[str, Any],
         snap: Dict[str, Any],
         overstay_threshold: int = 4,
+        np_alert_threshold: int = 2,
     ) -> List[Dict[str, Any]]:
         alerts: List[Dict[str, Any]] = []
         lid = lane_cfg["id"]
@@ -308,17 +313,27 @@ class ParkingStateManager:
         for z in snap.get("no_parking_zones", []):
             if z.get("status") == "violation":
                 streak = max(1, int(z.get("stay_streak", 1)))
-                sev = "critical" if streak >= 2 else "high"
-                title = "Lingering in No-Parking!" if streak >= 2 else "Vehicle in No-Parking Zone"
-                msg = (
-                    f"{z.get('name', z['id'])} ({z['id']}) blocked for {streak} checks straight — lane obstructed."
-                    if streak >= 2
-                    else f"{z.get('name', z['id'])} ({z['id']}) has a vehicle stopped where parking is prohibited."
-                )
+                confirmed = streak >= np_alert_threshold
+                if confirmed:
+                    sev = "critical"
+                    title = "Loitering in No-Parking!" if streak >= 2 else "Vehicle in No-Parking Zone"
+                    msg = (
+                        f"{z.get('name', z['id'])} ({z['id']}) occupied across {streak} checks (~{streak} min) — idle vehicle blocking lane."
+                        if streak >= 2
+                        else f"{z.get('name', z['id'])} ({z['id']}) has a vehicle stopped where parking is prohibited."
+                    )
+                else:
+                    sev = "watch"
+                    title = f"Watching Idle Vehicle ({z['id']})"
+                    msg = (
+                        f"{z.get('name', z['id'])} ({z['id']}) detected on check #{streak}. "
+                        f"Will escalate if vehicle stays {np_alert_threshold}+ checks (> {np_alert_threshold - 1} min)."
+                    )
                 alerts.append({
                     "id": f"{lid}:{z['id']}:np",
                     "type": "no_parking",
                     "severity": sev,
+                    "confirmed": confirmed,
                     "lane_id": lid,
                     "lane_name": lname,
                     "target_id": z["id"],
@@ -424,8 +439,9 @@ class ParkingStateManager:
             np_zones = []
             snap["no_parking_zones"] = np_zones
         for z in np_zones:
-            z["reason"] = self._explain_no_parking_zone(z)
+            z["reason"] = self._explain_no_parking_zone(z, self.np_alert_threshold)
         np_violations = [z for z in np_zones if z.get("status") == "violation"]
+        np_confirmed = [z for z in np_violations if max(1, int(z.get("stay_streak", 1))) >= self.np_alert_threshold]
 
         snap["available_count"] = avail
         snap["occupied_count"] = occ
@@ -444,14 +460,16 @@ class ParkingStateManager:
             "long_stay_count": len(long_stay_ids),
             "long_stay_ids": long_stay_ids[:8],
             "overstay_threshold": self.overstay_threshold,
+            "np_alert_threshold": self.np_alert_threshold,
             "no_parking_violations": len(np_violations),
+            "no_parking_confirmed": len(np_confirmed),
             "no_parking_total": len(np_zones),
             "just_changed_count": sum(1 for b in bays if b.get("just_changed")),
             "low_visibility": snap["visibility"] in ("rainy", "low_light"),
             "double_checked_spots": double_chk,
             "agreement_pct": round(confirmed / float(max(1, tot)) * 100.0, 1),
         }
-        snap["notifications"] = self._build_notifications(lane_cfg, snap, self.overstay_threshold)
+        snap["notifications"] = self._build_notifications(lane_cfg, snap, self.overstay_threshold, self.np_alert_threshold)
         return snap
 
     def add_roi(
@@ -517,7 +535,7 @@ class ParkingStateManager:
                         self.total_cost_usd += float(check["bedrock"]["cost_usd"])
             except Exception as e:
                 print(f"[NP ROI ADD] Instant check deferred for {zid}: {e}")
-            zentry["reason"] = self._explain_no_parking_zone(zentry)
+            zentry["reason"] = self._explain_no_parking_zone(zentry, self.np_alert_threshold)
 
             with self.lock:
                 snap = self.lane_latest.get(lane_id)
@@ -1043,6 +1061,7 @@ class ParkingStateManager:
         active_lane_id: Optional[str] = None,
         motion_threshold: Optional[float] = None,
         overstay_threshold: Optional[int] = None,
+        np_alert_threshold: Optional[int] = None,
     ) -> Dict[str, Any]:
         with self.lock:
             if auto_enabled is not None:
@@ -1060,8 +1079,14 @@ class ParkingStateManager:
                 self.active_lane_id = active_lane_id
             if motion_threshold is not None:
                 self.motion_threshold = max(0.0, min(50.0, float(motion_threshold)))
+            dirty = False
             if overstay_threshold is not None:
                 self.overstay_threshold = max(2, min(10, int(overstay_threshold)))
+                dirty = True
+            if np_alert_threshold is not None:
+                self.np_alert_threshold = max(1, min(5, int(np_alert_threshold)))
+                dirty = True
+            if dirty:
                 for lane in self.lanes_cfg["lanes"]:
                     snap = self.lane_latest.get(lane["id"])
                     if snap:
@@ -1085,6 +1110,7 @@ class ParkingStateManager:
                 "inference_mode": self.inference_mode,
                 "motion_threshold": self.motion_threshold,
                 "overstay_threshold": self.overstay_threshold,
+                "np_alert_threshold": self.np_alert_threshold,
                 "total_scans_completed": self.total_scans_completed,
                 "total_skipped_motion": self.total_skipped_motion,
                 "total_cost_usd": round(self.total_cost_usd, 6),
@@ -1129,7 +1155,7 @@ class ParkingStateManager:
                         "history": self.lane_history.get(lid, []),
                     }
                 )
-            sev_rank = {"critical": 0, "high": 1, "warning": 2}
+            sev_rank = {"critical": 0, "high": 1, "watch": 2, "warning": 3}
             all_notifications.sort(key=lambda n: (sev_rank.get(n.get("severity"), 9), -int(n.get("stay_streak", 0))))
             return {
                 "city": self.lanes_cfg["city"],

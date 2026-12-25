@@ -44,12 +44,17 @@
     activeLaneId: 'sitabuldi',
     overlayMode: 'ai',      // 'ai' | 'clean' | 'ids' | 'diff'
     selectedBayId: null,
+    selectedZoneId: null,
     hoverBayId: null,
+    hoverZoneId: null,
     uploadResult: null,
     sse: null,
     busyScan: false,
+    notifFilter: 'all',
+    dismissedNotifs: new Set(),
     // ROI editor state for main camera and uploaded photo
     roiMode: null,          // null | 'add' | 'delete'
+    roiAddType: 'parking',  // 'parking' | 'no_parking'
     roiDraftPts: [],
     roiDragStart: null,
     roiDragCur: null,
@@ -59,8 +64,13 @@
     upDragCur: null,
   };
 
+  function getOverstayThreshold() {
+    return (state.data && state.data.meta && Number(state.data.meta.overstay_threshold)) || 4;
+  }
+
   function explainBayClient(b) {
-    if (b.reason) return b.reason;
+    const thr = getOverstayThreshold();
+    const stay = (b.stay_streak || 0) >= thr ? ` Parked across ${b.stay_streak} checks straight (Long-Stay Watch).` : '';
     const conf = b.confidence || 85;
     if (b.status === 'available') {
       return b.check_status === 'double_checked'
@@ -68,12 +78,25 @@
         : `Spot #${b.id} shows clear empty pavement with no vehicle body inside (${conf}% confidence).`;
     }
     if (b.status === 'occupied') {
-      const stay = (b.stay_streak || 0) >= 4 ? ` Parked across ${b.stay_streak} checks straight (Long-Stay Watch).` : '';
       return b.check_status === 'double_checked'
         ? `Spot #${b.id} contains a parked vehicle. A zoomed tie-breaker resolved an earlier shadow/edge disagreement (${conf}%).${stay}`
         : `Spot #${b.id} contains a parked vehicle body inside the spot outline (${conf}% confidence).${stay}`;
     }
+    if (b.reason) return b.reason;
     return `Spot #${b.id} is ready for automatic checking on the next cycle.`;
+  }
+
+  function explainZoneClient(z) {
+    if (z.status === 'violation') {
+      const s = Number(z.stay_streak || 1);
+      return s >= 2
+        ? `${z.name} (${z.id}) has a vehicle stopped for ${s} checks straight — blocking the lane unnecessarily (${z.confidence || 90}% confidence).`
+        : `${z.name} (${z.id}) has a vehicle stopped inside a No-Parking zone (${z.confidence || 90}% confidence).`;
+    }
+    if (z.status === 'clear') {
+      return `${z.name} (${z.id}) is completely clear — no vehicle blocking the lane (${z.confidence || 90}% confidence).`;
+    }
+    return z.reason || `${z.name} (${z.id}) was just added — ready for the next automatic check.`;
   }
 
   function buildDraftSvg(pts, dragStart, dragCur) {
@@ -249,6 +272,8 @@
       csel.value = state.data.meta.model_id;
       csel.dataset.init = '1';
     }
+    const osel = $('overstaySelect');
+    if (osel) osel.value = String(getOverstayThreshold());
   }
 
   // ---------- Live Pill & 1s Countdown ----------
@@ -289,9 +314,184 @@
     if (!state.data) return;
     updateLivePill();
     renderLaneStrip();
+    renderNotifications();
     renderActiveLane();
     renderImpact();
     renderProblemStats();
+  }
+
+  function gatherAllNotifications() {
+    if (!state.data) return [];
+    const out = [];
+    const thr = getOverstayThreshold();
+    state.data.lanes.forEach((lane) => {
+      const lat = lane.latest;
+      if (!lat) return;
+      (lat.no_parking_zones || []).forEach((z) => {
+        if (z.status === 'violation') {
+          const s = Math.max(1, Number(z.stay_streak || 1));
+          out.push({
+            id: `${lane.id}:${z.id}:np`,
+            type: 'no_parking',
+            severity: s >= 2 ? 'critical' : 'high',
+            lane_id: lane.id,
+            lane_name: lane.name,
+            target_id: z.id,
+            target_type: 'no_parking',
+            frame_index: lat.frame_index || 0,
+            title: s >= 2 ? 'Lingering in No-Parking!' : 'Vehicle in No-Parking Zone',
+            message: s >= 2
+              ? `${z.name} (${z.id}) blocked for ${s} checks straight — lane obstructed.`
+              : `${z.name} (${z.id}) has a vehicle stopped where parking is not allowed.`,
+            stay_streak: s,
+          });
+        }
+      });
+      const overstaying = (lat.bays || [])
+        .filter((b) => b.status === 'occupied' && Number(b.stay_streak || 0) >= thr)
+        .sort((a, b) => Number(b.stay_streak || 0) - Number(a.stay_streak || 0));
+      if (overstaying.length <= 3) {
+        overstaying.forEach((b) => {
+          out.push({
+            id: `${lane.id}:${b.id}:overstay`,
+            type: 'overstay',
+            severity: 'warning',
+            lane_id: lane.id,
+            lane_name: lane.name,
+            target_id: b.id,
+            target_type: 'parking',
+            frame_index: lat.frame_index || 0,
+            title: `Long Stay at Spot #${b.id}`,
+            message: `Vehicle parked ${b.stay_streak} checks straight (over ${thr}-check alert limit).`,
+            stay_streak: Number(b.stay_streak || thr),
+          });
+        });
+      } else {
+        const top = overstaying[0];
+        const preview = overstaying.slice(0, 5).map((b) => `#${b.id}`).join(', ');
+        out.push({
+          id: `${lane.id}:group:overstay`,
+          type: 'overstay',
+          severity: 'warning',
+          lane_id: lane.id,
+          lane_name: lane.name,
+          target_id: top.id,
+          target_type: 'parking',
+          frame_index: lat.frame_index || 0,
+          title: `${overstaying.length} Long-Stay Spots Flagged`,
+          message: `Spots ${preview}... parked ${thr}+ checks straight — flagged for turnover check.`,
+          stay_streak: Number(top.stay_streak || thr),
+        });
+      }
+    });
+    const rank = { critical: 0, high: 1, warning: 2 };
+    out.sort((a, b) => (rank[a.severity] ?? 9) - (rank[b.severity] ?? 9) || (b.stay_streak - a.stay_streak));
+    return out;
+  }
+
+  function jumpToAlertTarget(laneId, targetType, targetId) {
+    state.activeLaneId = laneId;
+    if (targetType === 'no_parking') {
+      state.selectedBayId = null;
+      state.selectedZoneId = String(targetId);
+    } else {
+      state.selectedZoneId = null;
+      state.selectedBayId = Number(targetId);
+    }
+    const drawer = $('notifDrawer');
+    if (drawer) {
+      drawer.classList.remove('open');
+      $('btnAlerts').setAttribute('aria-expanded', 'false');
+    }
+    document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'live'));
+    document.querySelectorAll('.view-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-live'));
+    renderAll();
+    const stage = $('cameraStage');
+    if (stage) stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function renderNotifications() {
+    const all = gatherAllNotifications();
+    const visible = all.filter((n) => !state.dismissedNotifs.has(n.id));
+    const hasNp = visible.some((n) => n.type === 'no_parking');
+    const badge = $('alertsBadgeCount');
+    const btn = $('btnAlerts');
+    if (badge && btn) {
+      badge.textContent = String(visible.length);
+      badge.className = `alerts-count mono ${visible.length === 0 ? 'zero' : (hasNp ? 'pulse' : '')}`;
+      if (!hasNp && visible.length > 0) badge.style.background = 'var(--purple)';
+      else badge.style.background = '';
+      btn.classList.toggle('has-critical', hasNp);
+    }
+
+    const list = $('notifList');
+    if (list) {
+      const filtered = visible.filter((n) => state.notifFilter === 'all' || n.type === state.notifFilter);
+      if (!filtered.length) {
+        list.innerHTML = `<div class="notif-empty"><strong>All clear!</strong><br>No active ${state.notifFilter === 'no_parking' ? 'No-Parking violations' : state.notifFilter === 'overstay' ? 'long-stay alerts' : 'alerts'} right now.</div>`;
+      } else {
+        list.innerHTML = filtered.map((n) => `
+          <div class="notif-item ${n.type === 'no_parking' ? 'np' : ''} ${n.severity === 'critical' ? 'critical' : ''}">
+            <div class="notif-item-top">
+              <span class="badge ${n.type === 'no_parking' ? 'badge-orange' : 'badge-purple'}">${n.type === 'no_parking' ? (n.severity === 'critical' ? '⛔ LINGERING IN NO-PARKING' : '⛔ NO-PARKING') : '◷ LONG STAY'}</span>
+              <span style="font-size:0.70rem;font-weight:700;color:var(--text-dim);">${esc(n.lane_name)}</span>
+            </div>
+            <div class="notif-item-title">${esc(n.title)}</div>
+            <div class="notif-item-msg">${esc(n.message)}</div>
+            <div class="notif-item-actions">
+              <button type="button" class="roi-btn" data-jump-lane="${esc(n.lane_id)}" data-jump-type="${esc(n.target_type)}" data-jump-id="${esc(n.target_id)}" style="border-color:var(--primary-blue);color:var(--primary-blue);">View on Photo →</button>
+              <button type="button" class="roi-btn" data-dismiss-id="${esc(n.id)}" style="font-size:0.69rem;">Dismiss</button>
+            </div>
+          </div>
+        `).join('');
+        list.querySelectorAll('[data-jump-lane]').forEach((b) => {
+          b.addEventListener('click', () => jumpToAlertTarget(b.dataset.jumpLane, b.dataset.jumpType, b.dataset.jumpId));
+        });
+        list.querySelectorAll('[data-dismiss-id]').forEach((b) => {
+          b.addEventListener('click', () => { state.dismissedNotifs.add(b.dataset.dismissId); renderNotifications(); renderLiveAlertBanner(); });
+        });
+      }
+    }
+    renderLiveAlertBanner();
+  }
+
+  function renderLiveAlertBanner() {
+    const banner = $('liveAlertBanner');
+    if (!banner) return;
+    const lane = activeLane();
+    const lat = lane && lane.latest;
+    if (!lat) { banner.className = 'live-alert-banner'; return; }
+    const npViol = (lat.no_parking_zones || []).filter((z) => z.status === 'violation');
+    const thr = getOverstayThreshold();
+    const longStays = (lat.bays || []).filter((b) => b.status === 'occupied' && Number(b.stay_streak || 0) >= thr);
+
+    if (npViol.length) {
+      const z = npViol[0];
+      const streak = Number(z.stay_streak || 1);
+      banner.className = 'live-alert-banner show';
+      $('liveAlertText').innerHTML = `
+        <span class="badge badge-orange">${streak >= 2 ? '⛔ LINGERING' : '⛔ NO-PARKING ALERT'}</span>
+        <span><strong>${esc(z.name)} (${esc(z.id)}):</strong> Vehicle stopped where parking is prohibited${streak >= 2 ? ` for <strong>${streak} checks straight</strong>` : ''}.</span>
+        ${longStays.length ? `<span class="badge badge-purple">◷ ${longStays.length} long stay</span>` : ''}
+      `;
+      $('liveAlertActions').innerHTML = `
+        <button type="button" class="btn btn-secondary" id="labShowZone" style="border-color:var(--brand-orange);color:var(--np-dark);padding:6px 12px;">Show on Photo →</button>
+      `;
+      $('labShowZone').onclick = () => jumpToAlertTarget(lane.id, 'no_parking', z.id);
+    } else if (longStays.length) {
+      const top = longStays.sort((a, b) => Number(b.stay_streak || 0) - Number(a.stay_streak || 0))[0];
+      banner.className = 'live-alert-banner show overstay-only';
+      $('liveAlertText').innerHTML = `
+        <span class="badge badge-purple">◷ LONG-STAY WATCH</span>
+        <span><strong>${longStays.length} parked vehicle${longStays.length === 1 ? '' : 's'}</strong> staying ${thr}+ checks straight in ${esc(lane.name)} (all No-Parking zones clear).</span>
+      `;
+      $('liveAlertActions').innerHTML = `
+        <button type="button" class="btn btn-secondary" id="labShowSpot" style="border-color:var(--purple);color:var(--purple-dark);padding:6px 12px;">Inspect Spot #${top.id} →</button>
+      `;
+      $('labShowSpot').onclick = () => jumpToAlertTarget(lane.id, 'parking', top.id);
+    } else {
+      banner.className = 'live-alert-banner';
+    }
   }
 
   function renderProblemStats() {
@@ -310,13 +510,16 @@
       const tot = lat ? lat.total_count : 0;
       const pct = lat ? lat.occupancy_pct : 0;
       const active = lane.id === state.activeLaneId;
+      const npV = lat ? (lat.no_parking_zones || []).filter((z) => z.status === 'violation').length : 0;
       const statusBadge = !lat
         ? '<span class="badge badge-amber">Checking...</span>'
-        : pct >= 90
-          ? '<span class="badge badge-red">Almost Full</span>'
-          : pct >= 65
-            ? '<span class="badge badge-amber">Filling</span>'
-            : '<span class="badge badge-teal">Open Space</span>';
+        : npV > 0
+          ? `<span class="badge badge-orange">⛔ ${npV} No-Parking</span>`
+          : pct >= 90
+            ? '<span class="badge badge-red">Almost Full</span>'
+            : pct >= 65
+              ? '<span class="badge badge-amber">Filling</span>'
+              : '<span class="badge badge-teal">Open Space</span>';
 
       return `
         <button class="lane-card ${active ? 'active' : ''}" data-lane="${esc(lane.id)}">
@@ -342,6 +545,7 @@
       card.addEventListener('click', () => {
         state.activeLaneId = card.dataset.lane;
         state.selectedBayId = null;
+        state.selectedZoneId = null;
         fetch('/api/settings', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -384,7 +588,8 @@
 
     $('cameraImg').src = lat.image_url;
     $('hudWeather').textContent = `${lat.weather.toUpperCase()} · ${lat.visibility}`;
-    $('roiCountLabel').textContent = `${lat.total_count} active spots`;
+    const npTot = (lat.no_parking_zones || []).length;
+    $('roiCountLabel').textContent = `${lat.total_count} spots${npTot ? ` · ${npTot} NP` : ''}`;
     $('hudAccuracy').textContent = lat.gt_eval
       ? `Verified ${lat.gt_eval.accuracy_pct}% (${lat.gt_eval.correct}/${lat.gt_eval.total})`
       : `${lat.avg_confidence}% confidence`;
@@ -429,32 +634,46 @@
     }
 
     const isHuge = lat.total_count > 100;
+    const thr = getOverstayThreshold();
+    const defs = `
+      <defs>
+        <pattern id="npHatchClear" width="0.02" height="0.02" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+          <rect width="0.02" height="0.02" fill="rgba(249,115,22,0.06)"/>
+          <line x1="0" y1="0" x2="0" y2="0.02" stroke="rgba(249,115,22,0.45)" stroke-width="0.005"/>
+        </pattern>
+        <pattern id="npHatchAlert" width="0.02" height="0.02" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+          <rect width="0.02" height="0.02" fill="rgba(249,115,22,0.42)"/>
+          <line x1="0" y1="0" x2="0" y2="0.02" stroke="rgba(255,255,255,0.65)" stroke-width="0.006"/>
+        </pattern>
+      </defs>`;
+
     const parts = lat.bays.map((b) => {
       const pts = b.polygon.map((p) => p.join(',')).join(' ');
       const cx = b.polygon.reduce((s, p) => s + p[0], 0) / b.polygon.length;
       const cy = b.polygon.reduce((s, p) => s + p[1], 0) / b.polygon.length;
       const isHi = state.selectedBayId === b.id || state.hoverBayId === b.id;
+      const isLong = b.status === 'occupied' && Number(b.stay_streak || 0) >= thr;
 
-      let fill = 'rgba(16,185,129,0.28)';
+      let fill = 'rgba(16,185,129,0.30)';
       let stroke = '#10B981';
 
       if (mode === 'ids') {
-        fill = 'rgba(37,99,235,0.14)';
+        fill = 'rgba(37,99,235,0.16)';
         stroke = '#38BDF8';
       } else if (mode === 'diff') {
         if (b.gt_occupied !== null && b.gt_occupied !== undefined) {
           const predOcc = b.status === 'occupied';
           const match = b.status !== 'unknown' && predOcc === Boolean(b.gt_occupied);
-          fill = match ? 'rgba(16,185,129,0.24)' : 'rgba(245,158,11,0.58)';
-          stroke = match ? '#10B981' : '#F59E0B';
+          fill = match ? 'rgba(16,185,129,0.24)' : 'rgba(249,115,22,0.62)';
+          stroke = match ? '#10B981' : '#F97316';
         } else {
           fill = 'rgba(148,163,184,0.18)';
           stroke = '#CBD5E1';
         }
       } else {
         if (b.status === 'occupied') {
-          fill = 'rgba(239,68,68,0.34)';
-          stroke = '#EF4444';
+          fill = isLong ? 'rgba(124,58,237,0.36)' : 'rgba(15,23,42,0.44)';
+          stroke = isLong ? '#A78BFA' : '#94A3B8';
         } else if (b.status === 'unknown') {
           fill = 'rgba(245,158,11,0.38)';
           stroke = '#F59E0B';
@@ -466,13 +685,33 @@
       return `
         <g>
           <polygon class="cam-poly ${isHi ? 'highlighted' : ''}" data-bid="${b.id}"
-            points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${isHi ? 0.005 : (isHuge ? 0.0016 : 0.0022)}" />
+            points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${isHi ? 0.005 : (isLong ? 0.0028 : (isHuge ? 0.0016 : 0.0022))}" />
           ${showLabel ? `<text x="${cx}" y="${cy + fontSize * 0.34}" text-anchor="middle" fill="#FFFFFF"
             font-size="${fontSize}" font-weight="800" font-family="JetBrains Mono, monospace"
             style="pointer-events:none;paint-order:stroke;stroke:rgba(15,23,42,0.88);stroke-width:0.005;">${b.id}</text>` : ''}
         </g>`;
     });
-    svg.innerHTML = parts.join('') + buildDraftSvg(state.roiDraftPts, state.roiDragStart, state.roiDragCur);
+
+    const npParts = (lat.no_parking_zones || []).map((z) => {
+      const pts = z.polygon.map((p) => p.join(',')).join(' ');
+      const cx = z.polygon.reduce((s, p) => s + p[0], 0) / z.polygon.length;
+      const cy = z.polygon.reduce((s, p) => s + p[1], 0) / z.polygon.length;
+      const isViol = z.status === 'violation';
+      const isHi = state.selectedZoneId === z.id || state.hoverZoneId === z.id;
+      const label = isViol ? `⛔ ${z.id}` : z.id;
+      return `
+        <g>
+          <polygon class="${isViol ? 'cam-np-violation' : 'cam-np-clear'} ${isHi ? 'highlighted' : ''}" data-zid="${esc(z.id)}"
+            points="${pts}" fill="url(#${isViol ? 'npHatchAlert' : 'npHatchClear'})"
+            stroke="${isViol ? '#F97316' : '#FB923C'}" stroke-width="${isHi ? 0.0065 : (isViol ? 0.0052 : 0.0028)}"
+            ${isViol ? '' : 'stroke-dasharray="0.012 0.008"'} />
+          <text x="${cx}" y="${cy + 0.008}" text-anchor="middle" fill="#FFFFFF"
+            font-size="${isViol ? 0.022 : 0.017}" font-weight="800" font-family="JetBrains Mono, monospace"
+            style="pointer-events:none;paint-order:stroke;stroke:${isViol ? '#C2410C' : 'rgba(15,23,42,0.88)'};stroke-width:0.006;">${label}</text>
+        </g>`;
+    });
+
+    svg.innerHTML = defs + parts.join('') + npParts.join('') + buildDraftSvg(state.roiDraftPts, state.roiDragStart, state.roiDragCur);
 
     svg.querySelectorAll('.cam-poly').forEach((poly) => {
       const bid = Number(poly.dataset.bid);
@@ -481,11 +720,19 @@
       poly.addEventListener('click', (ev) => {
         if (state.roiMode === 'add') return;
         ev.stopPropagation();
-        if (state.roiMode === 'delete') {
-          deleteLaneRoi(bid);
-        } else {
-          selectBay(bid);
-        }
+        if (state.roiMode === 'delete') deleteLaneRoi(bid, 'parking');
+        else selectBay(bid);
+      });
+    });
+    svg.querySelectorAll('[data-zid]').forEach((poly) => {
+      const zid = poly.dataset.zid;
+      poly.addEventListener('mouseenter', () => setZoneHighlight(zid));
+      poly.addEventListener('mouseleave', () => setZoneHighlight(null));
+      poly.addEventListener('click', (ev) => {
+        if (state.roiMode === 'add') return;
+        ev.stopPropagation();
+        if (state.roiMode === 'delete') deleteLaneRoi(zid, 'no_parking');
+        else selectZone(zid);
       });
     });
   }
@@ -506,18 +753,40 @@
     lat.bays.forEach((b) => { byId[b.id] = b; });
     const recSet = new Set(lat.recommended_cluster || []);
     const isLarge = lat.total_count > 60;
+    const thr = getOverstayThreshold();
     const groups = lane.row_groups || [{ label: 'All Spots', ids: lat.bays.map((b) => b.id) }];
 
-    const html = groups.map((g, gi) => {
+    const npZones = lat.no_parking_zones || [];
+    const npHtml = npZones.length ? `
+      <div class="twin-row-block">
+        <div class="twin-row-label">
+          <span>No-Parking Watch Zones (${npZones.length})</span>
+          <span class="mono" style="color:${npZones.some((z) => z.status === 'violation') ? 'var(--np-dark)' : 'var(--free-dark)'};">${npZones.filter((z) => z.status === 'violation').length} alert${npZones.filter((z) => z.status === 'violation').length === 1 ? '' : 's'}</span>
+        </div>
+        <div class="twin-np-row">
+          ${npZones.map((z) => {
+            const isViol = z.status === 'violation';
+            const isHi = state.selectedZoneId === z.id || state.hoverZoneId === z.id;
+            return `<div class="twin-np-card ${isViol ? 'violation' : ''} ${isHi ? 'highlighted' : ''}" data-zid="${esc(z.id)}" title="${esc(explainZoneClient(z))}">
+              <span>${isViol ? '⛔' : '✓'} <strong>${esc(z.id)}</strong> · ${esc(z.name)}</span>
+              <span class="mono">${isViol ? (Number(z.stay_streak || 1) >= 2 ? `BLOCKED ${z.stay_streak}x` : 'ALERT') : 'CLEAR'}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>` : '';
+
+    const html = npHtml + groups.map((g, gi) => {
       const cols = g.ids.length;
       const freeInRow = g.ids.filter((id) => byId[id] && byId[id].status === 'available').length;
       const cells = g.ids.map((id) => {
         const b = byId[id] || { id, status: 'unknown', confidence: 0, compact_2w: false };
         const isRec = recSet.has(id);
+        const isLong = b.status === 'occupied' && Number(b.stay_streak || 0) >= thr;
         const isHi = state.selectedBayId === id || state.hoverBayId === id;
         return `
-          <div class="twin-bay ${b.status} ${isLarge ? 'compact-grid' : ''} ${isRec ? 'recommended' : ''} ${isHi ? 'highlighted' : ''}"
-               data-bid="${id}" title="Spot #${id}: ${b.status === 'available' ? 'FREE' : 'OCCUPIED'} (${b.confidence}% conf)">
+          <div class="twin-bay ${b.status} ${isLarge ? 'compact-grid' : ''} ${isLong ? 'long-stay' : ''} ${isRec ? 'recommended' : ''} ${isHi ? 'highlighted' : ''}"
+               data-bid="${id}" title="Spot #${id}: ${b.status === 'available' ? 'FREE' : isLong ? `LONG STAY (${b.stay_streak} checks)` : 'OCCUPIED'} (${b.confidence}% conf)">
+            ${isLong ? '<span class="twin-stay-dot" title="Long-Stay Watch"></span>' : ''}
             ${b.compact_2w ? '<span class="twin-2w-dot" title="2-Wheeler / Compact friendly"></span>' : ''}
             <span class="twin-bay-icon">${bayIconSvg(b.status, isLarge)}</span>
             <span class="twin-bay-id">${id}</span>
@@ -534,7 +803,7 @@
             <span>${esc(g.label)}</span>
             <span class="mono" style="color:${freeInRow > 0 ? 'var(--free-dark)' : 'var(--occ-dark)'};">${freeInRow}/${cols} free</span>
           </div>
-          <div class="twin-bay-row" style="grid-template-columns:repeat(${cols}, minmax(${isLarge ? '15px' : '28px'}, 1fr));gap:${isLarge ? '3px' : '5px'};">
+          <div class="twin-bay-row" style="grid-template-columns:repeat(${cols}, minmax(0, 1fr));gap:${isLarge ? '2px' : '4px'};">
             ${cells}
           </div>
         </div>`;
@@ -546,10 +815,36 @@
       el.addEventListener('mouseenter', () => setHighlight(bid));
       el.addEventListener('mouseleave', () => setHighlight(null));
       el.addEventListener('click', () => {
-        if (state.roiMode === 'delete') deleteLaneRoi(bid);
+        if (state.roiMode === 'delete') deleteLaneRoi(bid, 'parking');
         else selectBay(bid);
       });
     });
+    $('twinCanvas').querySelectorAll('[data-zid]').forEach((el) => {
+      const zid = el.dataset.zid;
+      el.addEventListener('mouseenter', () => setZoneHighlight(zid));
+      el.addEventListener('mouseleave', () => setZoneHighlight(null));
+      el.addEventListener('click', () => {
+        if (state.roiMode === 'delete') deleteLaneRoi(zid, 'no_parking');
+        else selectZone(zid);
+      });
+    });
+  }
+
+  function setZoneHighlight(zid) {
+    state.hoverZoneId = zid;
+    document.querySelectorAll('[data-zid]').forEach((el) => {
+      const id = el.dataset.zid;
+      el.classList.toggle('highlighted', id === state.selectedZoneId || id === zid);
+    });
+  }
+
+  function selectZone(zid) {
+    state.selectedBayId = null;
+    state.selectedZoneId = zid;
+    const lane = activeLane();
+    if (lane && lane.latest) renderSelectedBay(lane, lane.latest);
+    setHighlight(null);
+    setZoneHighlight(zid);
   }
 
   function setHighlight(bid) {
@@ -561,9 +856,11 @@
   }
 
   function selectBay(bid) {
+    state.selectedZoneId = null;
     state.selectedBayId = bid;
     const lane = activeLane();
     if (lane && lane.latest) renderSelectedBay(lane, lane.latest);
+    setZoneHighlight(null);
     setHighlight(bid);
   }
 
@@ -571,11 +868,34 @@
     const badge = $('selBayBadge');
     const body = $('selBayBody');
     const delBtn = $('btnDeleteSelected');
+    if (state.selectedZoneId) {
+      const z = (lat.no_parking_zones || []).find((x) => x.id === state.selectedZoneId);
+      if (!z) { state.selectedZoneId = null; }
+      else {
+        const isViol = z.status === 'violation';
+        badge.textContent = `${z.id} · ${isViol ? 'NO-PARKING ALERT' : z.status === 'clear' ? 'CLEAR' : 'SAVED'}`;
+        badge.className = `badge mono ${isViol ? 'badge-orange' : 'badge-teal'}`;
+        delBtn.style.display = 'inline-flex';
+        delBtn.textContent = `Delete ${z.id}`;
+        delBtn.onclick = () => deleteLaneRoi(z.id, 'no_parking');
+        body.innerHTML = `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;">
+            <div><div style="font-size:0.70rem;color:var(--text-dim);font-weight:700;">ZONE TYPE</div><div style="font-weight:800;font-size:0.92rem;color:var(--np-dark);">No-Parking</div></div>
+            <div><div style="font-size:0.70rem;color:var(--text-dim);font-weight:700;">CONFIDENCE</div><div class="mono" style="font-weight:800;font-size:1.05rem;">${z.confidence || 0}%</div></div>
+            <div><div style="font-size:0.70rem;color:var(--text-dim);font-weight:700;">BLOCKED DURATION</div><div style="font-weight:800;font-size:0.88rem;">${isViol ? `${Math.max(1, z.stay_streak || 1)} check(s)` : 'Clear now'}</div></div>
+            <div><div style="font-size:0.70rem;color:var(--text-dim);font-weight:700;">ALERT RULE</div><div style="font-weight:700;font-size:0.82rem;">Immediate alert</div></div>
+          </div>
+          <div class="explain-box" style="border-left-color:var(--brand-orange);"><strong>Why this status?</strong> ${esc(explainZoneClient(z))}</div>
+          <div style="margin-top:8px;font-size:0.76rem;color:var(--text-dim);">Not counted toward open parking capacity — keeps drivers out of drive aisles and turning lanes.</div>
+        `;
+        return;
+      }
+    }
     if (state.selectedBayId == null) {
       badge.textContent = 'Select a spot';
       badge.className = 'badge badge-blue mono';
       delBtn.style.display = 'none';
-      body.innerHTML = 'Tap any green or red spot above to see its status, plain-English explanation, confidence level, vehicle fit, walking distance, and stay duration.';
+      body.innerHTML = 'Tap any parking spot or No-Parking zone above to see its status, confidence level, stay duration, and plain-English explanation — all detected automatically.';
       return;
     }
     const b = lat.bays.find((x) => x.id === state.selectedBayId);
@@ -584,17 +904,18 @@
       delBtn.style.display = 'none';
       return;
     }
+    const thr = getOverstayThreshold();
     badge.textContent = `Spot #${b.id} · ${b.status === 'available' ? 'FREE' : b.status === 'occupied' ? 'OCCUPIED' : 'RECHECKING'}`;
-    badge.className = `badge mono ${b.status === 'available' ? 'badge-teal' : b.status === 'occupied' ? 'badge-red' : 'badge-amber'}`;
+    badge.className = `badge mono ${b.status === 'available' ? 'badge-teal' : b.status === 'occupied' ? (Number(b.stay_streak || 0) >= thr ? 'badge-purple' : 'badge-red') : 'badge-amber'}`;
     delBtn.style.display = 'inline-flex';
     delBtn.textContent = `Delete Spot #${b.id}`;
-    delBtn.onclick = () => deleteLaneRoi(b.id);
+    delBtn.onclick = () => deleteLaneRoi(b.id, 'parking');
 
     const verifyText = b.check_status === 'double_checked'
       ? 'Double-checked automatically'
       : 'Confirmed automatically';
     const stayText = b.status === 'occupied'
-      ? (b.stay_streak >= 4 ? `Long stay (${b.stay_streak} checks)` : `${Math.max(1, b.stay_streak || 1)} check(s)`)
+      ? (Number(b.stay_streak || 0) >= thr ? `Long stay (${b.stay_streak} checks)` : `${Math.max(1, b.stay_streak || 1)} check(s)`)
       : 'Open right now';
     const gtLine = b.gt_occupied === null || b.gt_occupied === undefined
       ? verifyText
@@ -614,24 +935,29 @@
     `;
   }
 
-  // ---------- ROI Editor (Add / Delete / Reset Spots) ----------
+  // ---------- ROI Editor (Add / Delete / Reset Spots & No-Parking Zones) ----------
   function syncRoiToolbar() {
     const addBtn = $('btnAddRoi');
     const delBtn = $('btnDelRoi');
     const hint = $('roiHint');
     const stage = $('cameraStage');
-    addBtn.classList.toggle('add-active', state.roiMode === 'add');
+    const isNp = state.roiAddType === 'no_parking';
+    document.querySelectorAll('.roi-type-opt').forEach((b) => b.classList.toggle('active', b.dataset.rtype === state.roiAddType));
+    addBtn.classList.toggle('add-active', state.roiMode === 'add' && !isNp);
+    addBtn.classList.toggle('np-add-active', state.roiMode === 'add' && isNp);
     delBtn.classList.toggle('del-active', state.roiMode === 'delete');
-    addBtn.textContent = state.roiMode === 'add' ? 'Cancel Add' : '+ Add Spot';
-    delBtn.textContent = state.roiMode === 'delete' ? 'Exit Delete' : '− Delete Spot';
+    addBtn.textContent = state.roiMode === 'add' ? 'Cancel Add' : (isNp ? '+ Add No-Parking' : '+ Add Spot');
+    delBtn.textContent = state.roiMode === 'delete' ? 'Exit Delete' : '− Delete';
     stage.classList.toggle('draw-mode', state.roiMode === 'add');
     stage.classList.toggle('del-mode', state.roiMode === 'delete');
     if (state.roiMode === 'add') {
-      hint.className = 'roi-hint show-add';
-      hint.textContent = `Add Spot: click 4 corners around the parking bay (${state.roiDraftPts.length}/4) — or click & drag a box · Esc to cancel`;
+      hint.className = `roi-hint ${isNp ? 'show-np' : 'show-add'}`;
+      hint.textContent = isNp
+        ? `Add No-Parking Zone: click 4 corners (${state.roiDraftPts.length}/4) — or drag a box around the no-parking aisle · Esc to cancel`
+        : `Add Spot: click 4 corners around the parking bay (${state.roiDraftPts.length}/4) — or click & drag a box · Esc to cancel`;
     } else if (state.roiMode === 'delete') {
       hint.className = 'roi-hint show-del';
-      hint.textContent = 'Delete Mode: click any spot on the camera photo or 2D Parking Map to remove it immediately.';
+      hint.textContent = 'Delete Mode: click any parking spot or No-Parking zone on the photo or 2D map to remove it.';
     } else {
       hint.className = 'roi-hint';
       hint.textContent = '';
@@ -639,6 +965,14 @@
     const lane = activeLane();
     if (lane && lane.latest) renderCameraOverlay(lane.latest);
   }
+
+  document.querySelectorAll('.roi-type-opt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.roiAddType = btn.dataset.rtype;
+      state.roiDraftPts = [];
+      syncRoiToolbar();
+    });
+  });
 
   $('btnAddRoi').addEventListener('click', () => {
     state.roiMode = state.roiMode === 'add' ? null : 'add';
@@ -654,10 +988,41 @@
   });
   $('btnResetRoi').addEventListener('click', () => resetLaneRois());
 
+  // Notifications drawer wiring
+  $('btnAlerts').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const drawer = $('notifDrawer');
+    const open = !drawer.classList.contains('open');
+    drawer.classList.toggle('open', open);
+    $('btnAlerts').setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (e) => {
+    const wrap = $('alertsWrap');
+    const drawer = $('notifDrawer');
+    if (wrap && drawer && !wrap.contains(e.target)) {
+      drawer.classList.remove('open');
+      $('btnAlerts').setAttribute('aria-expanded', 'false');
+    }
+  });
+  $('notifFilterRow').querySelectorAll('.seg-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.notifFilter = btn.dataset.nf;
+      $('notifFilterRow').querySelectorAll('.seg-pill').forEach((b) => b.classList.toggle('active', b === btn));
+      renderNotifications();
+    });
+  });
+  $('btnClearAlerts').addEventListener('click', () => {
+    gatherAllNotifications().forEach((n) => state.dismissedNotifs.add(n.id));
+    renderNotifications();
+    showToast('All current alerts dismissed');
+  });
+
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (state.roiMode) { state.roiMode = null; state.roiDraftPts = []; state.roiDragStart = null; state.roiDragCur = null; syncRoiToolbar(); }
       if (state.upRoiMode) { state.upRoiMode = null; state.upDraftPts = []; state.upDragStart = null; state.upDragCur = null; syncUpRoiToolbar(); }
+      const drawer = $('notifDrawer');
+      if (drawer && drawer.classList.contains('open')) { drawer.classList.remove('open'); $('btnAlerts').setAttribute('aria-expanded', 'false'); }
     }
   });
 
@@ -702,42 +1067,55 @@
   async function addLaneRoi(polygon) {
     const lane = activeLane();
     if (!lane) return;
-    showToast('Adding spot & checking availability...');
+    const ztype = state.roiAddType || 'parking';
+    showToast(ztype === 'no_parking' ? 'Adding No-Parking zone & checking...' : 'Adding spot & checking availability...');
     try {
       const r = await fetch('/api/roi/add', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lane_id: lane.id, polygon }),
+        body: JSON.stringify({ lane_id: lane.id, polygon, zone_type: ztype }),
       });
       const d = await r.json();
-      if (!r.ok || d.error) throw new Error(d.error || 'Could not add spot');
+      if (!r.ok || d.error) throw new Error(d.error || 'Could not add zone');
       state.roiMode = null;
-      state.selectedBayId = d.bay.id;
+      if (ztype === 'no_parking') {
+        state.selectedBayId = null;
+        state.selectedZoneId = d.zone.id;
+      } else {
+        state.selectedZoneId = null;
+        state.selectedBayId = d.bay.id;
+      }
       syncRoiToolbar();
       await fetchState();
-      showToast(`Added Spot #${d.bay.id} (${d.bay.status === 'available' ? 'FREE' : d.bay.status === 'occupied' ? 'OCCUPIED' : 'saved'})`);
+      showToast(ztype === 'no_parking'
+        ? `Added ${d.zone.id} (${d.zone.status === 'violation' ? 'ALERT' : 'CLEAR'})`
+        : `Added Spot #${d.bay.id} (${d.bay.status === 'available' ? 'FREE' : d.bay.status === 'occupied' ? 'OCCUPIED' : 'saved'})`);
     } catch (e) {
-      showToast(`Could not add spot: ${e.message}`, 4500);
+      showToast(`Could not add: ${e.message}`, 4500);
       syncRoiToolbar();
     }
   }
 
-  async function deleteLaneRoi(bayId) {
+  async function deleteLaneRoi(targetId, zoneType = 'parking') {
     const lane = activeLane();
     if (!lane) return;
     try {
+      const payload = zoneType === 'no_parking'
+        ? { lane_id: lane.id, zone_id: targetId, zone_type: 'no_parking' }
+        : { lane_id: lane.id, bay_id: targetId, zone_type: 'parking' };
       const r = await fetch('/api/roi/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lane_id: lane.id, bay_id: bayId }),
+        body: JSON.stringify(payload),
       });
       const d = await r.json();
-      if (!r.ok || d.error) throw new Error(d.error || 'Could not delete spot');
-      if (state.selectedBayId === bayId) state.selectedBayId = null;
+      if (!r.ok || d.error) throw new Error(d.error || 'Could not delete');
+      if (zoneType === 'no_parking' && state.selectedZoneId === targetId) state.selectedZoneId = null;
+      if (zoneType === 'parking' && state.selectedBayId === targetId) state.selectedBayId = null;
       await fetchState();
-      showToast(`Deleted Spot #${bayId}`);
+      showToast(`Deleted ${zoneType === 'no_parking' ? targetId : `Spot #${targetId}`}`);
     } catch (e) {
-      showToast(`Could not delete spot: ${e.message}`, 4500);
+      showToast(`Could not delete: ${e.message}`, 4500);
     }
   }
 
@@ -765,18 +1143,25 @@
 
   function renderAutoAlerts(lane, lat) {
     const a = lat.auto_alerts || {};
+    const thr = getOverstayThreshold();
+    const npViol = (lat.no_parking_zones || []).filter((z) => z.status === 'violation').length;
+    const npTot = (lat.no_parking_zones || []).length;
     const agree = a.agreement_pct !== undefined ? a.agreement_pct : (lat.avg_confidence >= 85 ? 96.0 : 90.0);
-    const longCount = Number(a.long_stay_count || 0);
+    const longCount = (lat.bays || []).filter((b) => b.status === 'occupied' && Number(b.stay_streak || 0) >= thr).length;
     const chgCount = Number(a.just_changed_count || 0);
-    const doubleChk = Number(a.double_checked_spots || 0);
     const lowVis = Boolean(a.low_visibility);
 
     $('autoVerifyBadge').textContent = `${agree}% Auto-Confirmed`;
     $('autoAlertGrid').innerHTML = `
-      <div class="auto-alert-tile ${longCount > 0 ? 'warn' : 'good'}">
+      <div class="auto-alert-tile ${npViol > 0 ? 'np-alert' : 'good'}">
+        <div class="stat-tile-label">No-Parking Zones</div>
+        <div class="mono" style="font-weight:800;font-size:1.15rem;margin-top:2px;color:${npViol > 0 ? 'var(--np-dark)' : 'var(--free-dark)'};">${npViol > 0 ? `⛔ ${npViol} Alert${npViol === 1 ? '' : 's'}` : `✓ Clear (${npTot})`}</div>
+        <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">${npViol > 0 ? 'Vehicle blocking a No-Parking lane — notified live' : 'Drive aisles & turning lanes clear'}</div>
+      </div>
+      <div class="auto-alert-tile ${longCount > 0 ? 'purple' : 'good'}">
         <div class="stat-tile-label">Long-Stay Watch</div>
-        <div class="mono" style="font-weight:800;font-size:1.15rem;margin-top:2px;">${longCount} spot${longCount === 1 ? '' : 's'}</div>
-        <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">${longCount > 0 ? 'Occupied 4+ checks straight (auto-flagged for NMC)' : 'Healthy turnover across lane'}</div>
+        <div class="mono" style="font-weight:800;font-size:1.15rem;margin-top:2px;color:${longCount > 0 ? 'var(--purple-dark)' : 'var(--free-dark)'};">${longCount} spot${longCount === 1 ? '' : 's'}</div>
+        <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">${longCount > 0 ? `Parked ${thr}+ checks straight (auto-flagged)` : `No stays beyond ${thr} checks`}</div>
       </div>
       <div class="auto-alert-tile">
         <div class="stat-tile-label">Recent Turnover</div>
@@ -787,11 +1172,6 @@
         <div class="stat-tile-label">Weather &amp; Visibility</div>
         <div style="font-weight:800;font-size:1.05rem;margin-top:2px;text-transform:capitalize;">${esc(lat.weather)} · ${lowVis ? 'Extra Check' : 'Clear'}</div>
         <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">${lowVis ? 'Shade/rain detected — deeper check active' : 'Lighting clear for confident detection'}</div>
-      </div>
-      <div class="auto-alert-tile good">
-        <div class="stat-tile-label">Dual-Check Quality</div>
-        <div class="mono" style="font-weight:800;font-size:1.15rem;margin-top:2px;">${doubleChk} tie-broken</div>
-        <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">Unclear spots re-verified automatically</div>
       </div>
     `;
   }
@@ -857,6 +1237,18 @@
       body: JSON.stringify({ model_id: e.target.value }),
     });
     showToast(`Accuracy level set to ${tierLabelFor(e.target.value)}`);
+    await fetchState();
+  });
+
+  $('overstaySelect').addEventListener('change', async (e) => {
+    const val = Number(e.target.value);
+    state.dismissedNotifs.clear();
+    await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ overstay_threshold: val }),
+    });
+    showToast(`Long-stay alerts set after ${val} consecutive checks`);
     await fetchState();
   });
 
@@ -1026,8 +1418,8 @@
       const pts = b.polygon.map((p) => p.join(',')).join(' ');
       const cx = b.polygon.reduce((s, p) => s + p[0], 0) / b.polygon.length;
       const cy = b.polygon.reduce((s, p) => s + p[1], 0) / b.polygon.length;
-      const fill = b.status === 'available' ? 'rgba(16,185,129,0.34)' : 'rgba(239,68,68,0.36)';
-      const stroke = b.status === 'available' ? '#10B981' : '#EF4444';
+      const fill = b.status === 'available' ? 'rgba(16,185,129,0.34)' : 'rgba(15,23,42,0.44)';
+      const stroke = b.status === 'available' ? '#10B981' : '#94A3B8';
       return `<polygon class="cam-poly" data-ubid="${b.id}" points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="0.004"/>
         <text x="${cx}" y="${cy + 0.01}" text-anchor="middle" fill="#fff" font-size="0.026" font-weight="800"
           style="pointer-events:none;paint-order:stroke;stroke:#0F172A;stroke-width:0.006;">${b.id}</text>`;
@@ -1125,7 +1517,7 @@
 
     if (lane && lane.latest) {
       const lat = lane.latest;
-      const col = lat.occupancy_pct >= 90 ? '#EF4444' : lat.occupancy_pct >= 65 ? '#F59E0B' : '#10B981';
+      const col = lat.occupancy_pct >= 90 ? '#F97316' : lat.occupancy_pct >= 65 ? '#F59E0B' : '#10B981';
       $('ledSignPreview').style.color = col;
       $('ledSignPreview').innerHTML = `
         <div style="font-size:0.75rem;color:#94A3B8;margin-bottom:6px;">NMC · STREAMUX LIVE PARKING · ${esc(lane.camera_id)}</div>

@@ -124,8 +124,16 @@ js = js.replace(
     "$('btnToggleAuto').addEventListener('click', async () => {\n    if (!state.data) return;\n    const nxt = !state.data.meta.auto_enabled;\n    if (IS_STATIC) { state.data.meta.auto_enabled = nxt; state.data.meta.next_scan_at = Date.now()/1000 + 60; updateLivePill(); showToast(nxt ? 'Automatic 60-second updates resumed' : 'Automatic updates paused'); return; }",
 )
 js = js.replace(
+    "fetch('/api/settings', {\n          method: 'POST',\n          headers: { 'Content-Type': 'application/json' },\n          body: JSON.stringify({ active_lane_id: state.activeLaneId }),\n        }).catch(() => {});",
+    "if (!IS_STATIC) fetch('/api/settings', {\n          method: 'POST',\n          headers: { 'Content-Type': 'application/json' },\n          body: JSON.stringify({ active_lane_id: state.activeLaneId }),\n        }).catch(() => {});",
+)
+js = js.replace(
     "$('modelSelect').addEventListener('change', async (e) => {",
     "$('modelSelect').addEventListener('change', async (e) => {\n    if (IS_STATIC) { state.data.meta.model_id = e.target.value; $('calcModel').value = e.target.value; updateCostCalc(); showToast(`Preview accuracy level: ${tierLabelFor(e.target.value)}`); return; }",
+)
+js = js.replace(
+    "$('overstaySelect').addEventListener('change', async (e) => {\n    const val = Number(e.target.value);\n    state.dismissedNotifs.clear();",
+    "$('overstaySelect').addEventListener('change', async (e) => {\n    const val = Number(e.target.value);\n    state.dismissedNotifs.clear();\n    if (IS_STATIC) { state.data.meta.overstay_threshold = val; showToast(`Long-stay alerts set after ${val} consecutive checks`); renderAll(); return; }",
 )
 js = js.replace(
     "async function addLaneRoi(polygon) {",
@@ -135,6 +143,8 @@ js = js.replace(
       store[l.id] = {
         added: l._customAdded || [],
         deleted: l._customDeleted || [],
+        addedNp: l._customAddedNp || [],
+        deletedNp: l._customDeletedNp || [],
       };
     });
     localStorage.setItem('parkpulse_roi_edits_v1', JSON.stringify(store));
@@ -173,7 +183,22 @@ js = js.replace(
     if (!ed) return;
     lane._customAdded = ed.added || [];
     lane._customDeleted = ed.deleted || [];
+    lane._customAddedNp = ed.addedNp || [];
+    lane._customDeletedNp = ed.deletedNp || [];
     const delSet = new Set(lane._customDeleted);
+    const delNpSet = new Set(lane._customDeletedNp);
+    if (delNpSet.size) {
+      lane.no_parking_zones = (lane.no_parking_zones || []).filter((z) => !delNpSet.has(z.id));
+      lane.snapshots.forEach((s) => { s.no_parking_zones = (s.no_parking_zones || []).filter((z) => !delNpSet.has(z.id)); });
+    }
+    if (lane._customAddedNp.length) {
+      lane.snapshots.forEach((s) => {
+        s.no_parking_zones = s.no_parking_zones || [];
+        lane._customAddedNp.forEach((z) => {
+          s.no_parking_zones.push({ id: z.id, name: z.name, zone_type: 'no_parking', polygon: z.polygon, status: 'unknown', confidence: 0, vehicle_type: 'none', stay_streak: 0, custom_roi: true, check_status: 'pending', reason: `${z.name} (${z.id}) outline saved in this browser. Run ./start.sh locally for automatic camera checking.` });
+        });
+      });
+    }
     if (delSet.size) {
       lane.row_groups = lane.row_groups.map((rg) => ({ label: rg.label, ids: rg.ids.filter((id) => !delSet.has(id)) })).filter((rg) => rg.ids.length);
       lane.snapshots.forEach((s) => { s.bays = s.bays.filter((b) => !delSet.has(b.id)); });
@@ -193,6 +218,26 @@ js = js.replace(
     if (IS_STATIC) {
       const lane = activeLane();
       if (!lane) return;
+      const ztype = state.roiAddType || 'parking';
+      if (ztype === 'no_parking') {
+        const curZones = lane.snapshots[0].no_parking_zones || [];
+        const nums = curZones.map((z) => Number(String(z.id).split('-')[1])).filter((n) => !Number.isNaN(n));
+        const nxt = nums.length ? Math.max(...nums) + 1 : 1;
+        const zid = `NP-${nxt}`;
+        const zname = `No-Parking Zone #${nxt}`;
+        lane._customAddedNp = lane._customAddedNp || [];
+        lane._customAddedNp.push({ id: zid, name: zname, polygon });
+        lane.snapshots.forEach((s) => {
+          s.no_parking_zones = s.no_parking_zones || [];
+          s.no_parking_zones.push({ id: zid, name: zname, zone_type: 'no_parking', polygon, status: 'unknown', confidence: 0, vehicle_type: 'none', stay_streak: 0, custom_roi: true, check_status: 'pending', reason: `${zname} (${zid}) outline saved in this browser. Run ./start.sh locally for automatic camera checking.` });
+        });
+        staticApplySnapshot(lane, staticCursor[lane.id] || 0);
+        staticSaveRoiEdits();
+        state.roiMode = null; state.selectedBayId = null; state.selectedZoneId = zid;
+        syncRoiToolbar(); renderAll();
+        showToast(`Added ${zid} (saved in this browser)`);
+        return;
+      }
       const allIds = lane.snapshots[0].bays.map((b) => b.id);
       const newId = allIds.length ? Math.max(...allIds) + 1 : 1;
       lane._customAdded = lane._customAdded || [];
@@ -213,11 +258,24 @@ js = js.replace(
     }""",
 )
 js = js.replace(
-    "async function deleteLaneRoi(bayId) {",
-    """async function deleteLaneRoi(bayId) {
+    "async function deleteLaneRoi(targetId, zoneType = 'parking') {",
+    """async function deleteLaneRoi(targetId, zoneType = 'parking') {
     if (IS_STATIC) {
       const lane = activeLane();
       if (!lane) return;
+      if (zoneType === 'no_parking') {
+        lane._customDeletedNp = lane._customDeletedNp || [];
+        if (!lane._customDeletedNp.includes(targetId)) lane._customDeletedNp.push(targetId);
+        lane._customAddedNp = (lane._customAddedNp || []).filter((z) => z.id !== targetId);
+        lane.snapshots.forEach((s) => { s.no_parking_zones = (s.no_parking_zones || []).filter((z) => z.id !== targetId); });
+        staticApplySnapshot(lane, staticCursor[lane.id] || 0);
+        staticSaveRoiEdits();
+        if (state.selectedZoneId === targetId) state.selectedZoneId = null;
+        renderAll();
+        showToast(`Deleted ${targetId} (saved in this browser)`);
+        return;
+      }
+      const bayId = targetId;
       lane._customDeleted = lane._customDeleted || [];
       if (!lane._customDeleted.includes(bayId)) lane._customDeleted.push(bayId);
       lane._customAdded = (lane._customAdded || []).filter((a) => a.id !== bayId);
@@ -244,9 +302,9 @@ js = js.replace(
       localStorage.setItem('parkpulse_roi_edits_v1', JSON.stringify(raw));
       state.data = null;
       await fetchState();
-      state.roiMode = null; state.selectedBayId = null;
+      state.roiMode = null; state.selectedBayId = null; state.selectedZoneId = null;
       syncRoiToolbar();
-      showToast('Restored default spots');
+      showToast('Restored default spots & No-Parking zones');
       return;
     }""",
 )

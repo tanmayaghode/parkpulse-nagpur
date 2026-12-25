@@ -27,7 +27,7 @@
         <div class="brand-divider"></div>
         <div class="brand-product">
           <span class="brand-product-title">ParkPulse Nagpur</span>
-          <span class="brand-product-sub">Zero-Effort Live Side-Lane Parking</span>
+          <span class="brand-product-sub">Live Side-Lane Parking</span>
         </div>
       </div>
 
@@ -42,6 +42,30 @@
         <div class="live-pill" id="livePill" title="Automatic camera check every 60 seconds — nothing for drivers to report">
           <span class="live-dot" id="liveDot"></span>
           <span class="mono" id="livePillText">NEXT 60s</span>
+        </div>
+        <div class="alerts-btn-wrap" id="alertsWrap">
+          <button type="button" class="alerts-btn" id="btnAlerts" aria-expanded="false" aria-controls="notifDrawer" title="View No-Parking and Long-Stay alerts">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span>Alerts</span>
+            <span class="alerts-count zero mono" id="alertsBadgeCount">0</span>
+          </button>
+          <div class="notif-drawer" id="notifDrawer" role="region" aria-label="Live parking alerts">
+            <div class="notif-drawer-head">
+              <div>
+                <div style="font-size:0.86rem;font-weight:800;">Live Alerts</div>
+                <div style="font-size:0.70rem;color:var(--text-dim);">No-Parking violations &amp; long-stay watch</div>
+              </div>
+              <button type="button" class="roi-btn" id="btnClearAlerts" style="font-size:0.70rem;">Dismiss All</button>
+            </div>
+            <div class="notif-filter-row" id="notifFilterRow">
+              <button type="button" class="seg-pill active" data-nf="all">All</button>
+              <button type="button" class="seg-pill" data-nf="no_parking">No-Parking</button>
+              <button type="button" class="seg-pill" data-nf="overstay">Long Stay</button>
+            </div>
+            <div class="notif-list" id="notifList">
+              <div class="notif-empty">Checking all 3 lanes automatically...</div>
+            </div>
+          </div>
         </div>
         <a href="/driver" class="btn btn-secondary" title="Open simple mobile and roadside sign view">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="7" y="2" width="10" height="20" rx="2"/><circle cx="12" cy="18" r="1"/></svg>
@@ -62,12 +86,18 @@
         <span class="badge badge-teal">100% Automatic</span>
         <div class="ze-step"><span class="ze-num">1</span><span>Street camera looks every 60s</span></div>
         <div class="ze-step"><span class="ze-num">2</span><span>Spots double-checked automatically</span></div>
-        <div class="ze-step"><span class="ze-num">3</span><span>Green &amp; red map updates live</span></div>
+        <div class="ze-step"><span class="ze-num">3</span><span>Free &amp; occupied map updates live</span></div>
         <div class="ze-step"><span class="ze-num">4</span><span>Drivers just park, lock &amp; leave</span></div>
       </div>
 
       <!-- 3 Nagpur Pilot Side Lanes Summary Strip -->
       <div class="lane-strip" id="laneStrip"></div>
+
+      <!-- Active No-Parking / Long-Stay Live Notification Banner -->
+      <div class="live-alert-banner" id="liveAlertBanner" role="alert">
+        <div class="lab-left" id="liveAlertText"></div>
+        <div class="lab-actions" id="liveAlertActions"></div>
+      </div>
 
       <!-- Simple Update Controls -->
       <div class="control-bar">
@@ -82,6 +112,13 @@
         </div>
 
         <div class="control-group">
+          <label for="overstaySelect" style="font-size:0.74rem;font-weight:700;color:var(--text-dim);">Long-Stay Alert</label>
+          <select id="overstaySelect" class="select-input" title="Flag parked vehicles staying longer than this many checks">
+            <option value="2">After 2 checks</option>
+            <option value="3">After 3 checks</option>
+            <option value="4" selected>After 4 checks</option>
+            <option value="5">After 5 checks</option>
+          </select>
           <label for="modelSelect" style="font-size:0.74rem;font-weight:700;color:var(--text-dim);">Accuracy Level</label>
           <select id="modelSelect" class="select-input"></select>
         </div>
@@ -109,9 +146,13 @@
 
           <div class="roi-toolbar">
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <div class="roi-type-toggle" role="group" aria-label="Zone type to add">
+                <button type="button" class="roi-type-opt active" data-rtype="parking">Parking Spot</button>
+                <button type="button" class="roi-type-opt np-opt" data-rtype="no_parking">No-Parking Zone</button>
+              </div>
               <button type="button" class="roi-btn" id="btnAddRoi">+ Add Spot</button>
-              <button type="button" class="roi-btn del-btn" id="btnDelRoi">− Delete Spot</button>
-              <button type="button" class="roi-btn" id="btnResetRoi" title="Restore original default spots for this lane">Reset Default</button>
+              <button type="button" class="roi-btn del-btn" id="btnDelRoi">− Delete</button>
+              <button type="button" class="roi-btn" id="btnResetRoi" title="Restore original default spots and No-Parking zones for this lane">Reset Default</button>
             </div>
             <span class="mono" id="roiCountLabel" style="font-size:0.71rem;color:var(--text-dim);"></span>
           </div>
@@ -167,9 +208,10 @@
             <div class="legend-items">
               <span><span class="legend-dot" style="background:var(--free);"></span><strong>✓</strong> Free</span>
               <span><span class="legend-dot" style="background:var(--occ);"></span><strong>■</strong> Occupied</span>
-              <span><span class="legend-dot" style="background:var(--warn);"></span><strong>?</strong> Rechecking</span>
+              <span><span class="legend-dot" style="background:var(--brand-orange);"></span><strong>⛔</strong> No-Parking Alert</span>
+              <span><span class="legend-dot" style="background:var(--purple);"></span><strong>◷</strong> Long Stay</span>
               <span><span class="legend-dot" style="background:transparent;border:2px solid var(--primary-blue);"></span>Best Open Area</span>
-              <span><span class="legend-dot" style="background:var(--primary-blue);border-radius:50%;width:8px;height:8px;"></span>2-Wheeler Friendly</span>
+              <span><span class="legend-dot" style="background:var(--primary-blue);border-radius:50%;width:8px;height:8px;"></span>2-Wheeler</span>
             </div>
             <span id="gtQuickPill" class="mono" style="font-size:0.71rem;color:var(--text-dim);"></span>
           </div>
@@ -190,7 +232,7 @@
             </div>
           </div>
           <div id="selBayBody" style="font-size:0.83rem;color:var(--text-muted);line-height:1.6;">
-            Tap any green or red spot above to see its status, confidence level, vehicle fit, walking distance, and whether it stayed parked across multiple checks — all detected automatically.
+            Tap any parking spot or No-Parking zone above to see its status, confidence level, stay duration, and plain-English explanation — all detected automatically.
           </div>
         </div>
 

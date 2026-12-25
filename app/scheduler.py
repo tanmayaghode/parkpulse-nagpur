@@ -39,6 +39,7 @@ class ParkingStateManager:
         self.model_id = get_bedrock_model_id()
         self.inference_mode = os.environ.get("INFERENCE_MODE", "auto").strip() or "auto"
         self.motion_threshold = get_motion_threshold()
+        self.overstay_threshold = max(2, min(10, int(os.environ.get("OVERSTAY_THRESHOLD", "4"))))
         self.auto_enabled = True
 
         self.active_lane_id = self.lanes_cfg["lanes"][0]["id"]
@@ -84,6 +85,7 @@ class ParkingStateManager:
             self.total_scans_completed = int(saved.get("total_scans_completed", 0))
             self.total_cost_usd = float(saved.get("total_cost_usd", 0.0))
             self.total_skipped_motion = int(saved.get("total_skipped_motion", 0))
+            self.overstay_threshold = max(2, min(10, int(saved.get("overstay_threshold", self.overstay_threshold))))
             self.citizen_reports = saved.get("citizen_reports", [])[-50:]
             self.custom_uploads = saved.get("custom_uploads", [])[-10:]
         except Exception:
@@ -98,6 +100,7 @@ class ParkingStateManager:
                 "total_scans_completed": self.total_scans_completed,
                 "total_cost_usd": round(self.total_cost_usd, 6),
                 "total_skipped_motion": self.total_skipped_motion,
+                "overstay_threshold": self.overstay_threshold,
                 "citizen_reports": self.citizen_reports[-50:],
                 "custom_uploads": self.custom_uploads[-10:],
             }
@@ -253,7 +256,7 @@ class ParkingStateManager:
         return rv or "clear"
 
     @staticmethod
-    def _explain_bay(b: Dict[str, Any]) -> str:
+    def _explain_bay(b: Dict[str, Any], overstay_threshold: int = 4) -> str:
         bid = b.get("id")
         st = b.get("status", "unknown")
         conf = int(b.get("confidence", 0))
@@ -268,11 +271,107 @@ class ParkingStateManager:
                 return f"{prefix} shows empty pavement. First two checks differed (shade/angle), so a zoomed tie-breaker confirmed it FREE ({conf}%)."
             return f"{prefix} shows clear empty pavement with no vehicle body inside ({conf}% confidence)."
         if st == "occupied":
-            stay_note = f" Parked across {streak} checks straight (Long-Stay Watch)." if streak >= 4 else ""
+            stay_note = f" Parked across {streak} checks straight (Long-Stay Watch)." if streak >= overstay_threshold else ""
             if chk == "double_checked":
                 return f"{prefix} contains a parked vehicle. A zoomed tie-breaker resolved an earlier shadow/edge disagreement ({conf}%).{stay_note}"
             return f"{prefix} contains a parked vehicle body inside the spot outline ({conf}% confidence).{stay_note}"
         return f"{prefix} is currently being rechecked automatically."
+
+    @staticmethod
+    def _explain_no_parking_zone(z: Dict[str, Any]) -> str:
+        zid = z.get("id", "NP-1")
+        name = z.get("name", "No-Parking Zone")
+        st = z.get("status", "unknown")
+        conf = int(z.get("confidence", 0))
+        streak = int(z.get("stay_streak", 0))
+        if st == "violation":
+            if streak >= 2:
+                return f"{name} ({zid}) has a vehicle stopped for {streak} consecutive checks — blocking the lane unnecessarily ({conf}% confidence)."
+            return f"{name} ({zid}) has a vehicle stopped inside a No-Parking zone ({conf}% confidence)."
+        if st == "clear":
+            return f"{name} ({zid}) is completely clear — no vehicle blocking the lane ({conf}% confidence)."
+        return f"{name} ({zid}) was just added — ready for the next automatic check."
+
+    @staticmethod
+    def _build_notifications(
+        lane_cfg: Dict[str, Any],
+        snap: Dict[str, Any],
+        overstay_threshold: int = 4,
+    ) -> List[Dict[str, Any]]:
+        alerts: List[Dict[str, Any]] = []
+        lid = lane_cfg["id"]
+        lname = lane_cfg["name"]
+        ts = snap.get("scanned_at")
+        fidx = int(snap.get("frame_index", 0))
+        flabel = snap.get("frame_label", "")
+
+        for z in snap.get("no_parking_zones", []):
+            if z.get("status") == "violation":
+                streak = max(1, int(z.get("stay_streak", 1)))
+                sev = "critical" if streak >= 2 else "high"
+                title = "Lingering in No-Parking!" if streak >= 2 else "Vehicle in No-Parking Zone"
+                msg = (
+                    f"{z.get('name', z['id'])} ({z['id']}) blocked for {streak} checks straight — lane obstructed."
+                    if streak >= 2
+                    else f"{z.get('name', z['id'])} ({z['id']}) has a vehicle stopped where parking is prohibited."
+                )
+                alerts.append({
+                    "id": f"{lid}:{z['id']}:np",
+                    "type": "no_parking",
+                    "severity": sev,
+                    "lane_id": lid,
+                    "lane_name": lname,
+                    "target_id": z["id"],
+                    "target_type": "no_parking",
+                    "frame_index": fidx,
+                    "frame_label": flabel,
+                    "title": title,
+                    "message": msg,
+                    "stay_streak": streak,
+                    "timestamp": ts,
+                })
+
+        overstaying = sorted(
+            [b for b in snap.get("bays", []) if b.get("status") == "occupied" and int(b.get("stay_streak", 0)) >= overstay_threshold],
+            key=lambda b: (-int(b.get("stay_streak", 0)), int(b.get("id", 0))),
+        )
+        if len(overstaying) <= 3:
+            for b in overstaying:
+                streak = int(b.get("stay_streak", overstay_threshold))
+                alerts.append({
+                    "id": f"{lid}:{b['id']}:overstay",
+                    "type": "overstay",
+                    "severity": "warning",
+                    "lane_id": lid,
+                    "lane_name": lname,
+                    "target_id": int(b["id"]),
+                    "target_type": "parking",
+                    "frame_index": fidx,
+                    "frame_label": flabel,
+                    "title": f"Long Stay at Spot #{b['id']}",
+                    "message": f"Vehicle parked here for {streak} checks straight (over {overstay_threshold}-check limit).",
+                    "stay_streak": streak,
+                    "timestamp": ts,
+                })
+        else:
+            top = overstaying[0]
+            top_ids = ", #".join(str(b["id"]) for b in overstaying[:5])
+            alerts.append({
+                "id": f"{lid}:group:overstay",
+                "type": "overstay",
+                "severity": "warning",
+                "lane_id": lid,
+                "lane_name": lname,
+                "target_id": int(top["id"]),
+                "target_type": "parking",
+                "frame_index": fidx,
+                "frame_label": flabel,
+                "title": f"{len(overstaying)} Long-Stay Spots Flagged",
+                "message": f"Spots #{top_ids}... occupied {overstay_threshold}+ checks straight — auto-flagged for turnover review.",
+                "stay_streak": int(top.get("stay_streak", overstay_threshold)),
+                "timestamp": ts,
+            })
+        return alerts
 
     def _save_roi_configs(self) -> None:
         sf_path = os.path.join(DATA_DIR, "sample_frames.json")
@@ -318,7 +417,15 @@ class ParkingStateManager:
                 else:
                     run = []
         for b in bays:
-            b["reason"] = self._explain_bay(b)
+            b["reason"] = self._explain_bay(b, self.overstay_threshold)
+
+        np_zones = snap.get("no_parking_zones")
+        if np_zones is None:
+            np_zones = []
+            snap["no_parking_zones"] = np_zones
+        for z in np_zones:
+            z["reason"] = self._explain_no_parking_zone(z)
+        np_violations = [z for z in np_zones if z.get("status") == "violation"]
 
         snap["available_count"] = avail
         snap["occupied_count"] = occ
@@ -330,17 +437,21 @@ class ParkingStateManager:
         snap["visibility"] = self._reconcile_visibility(snap.get("weather", ""), snap.get("visibility", ""))
         snap["scene_notes"] = self._build_consistent_summary(avail, tot, best_cluster)
         snap["gt_eval"] = self._compute_ground_truth_eval(bays)
-        long_stay_ids = [int(b["id"]) for b in bays if int(b.get("stay_streak", 0)) >= 4]
+        long_stay_ids = [int(b["id"]) for b in bays if b.get("status") == "occupied" and int(b.get("stay_streak", 0)) >= self.overstay_threshold]
         double_chk = sum(1 for b in bays if b.get("check_status") == "double_checked")
         confirmed = sum(1 for b in bays if b.get("check_status") == "confirmed" or int(b.get("confidence", 0)) >= 85)
         snap["auto_alerts"] = {
             "long_stay_count": len(long_stay_ids),
             "long_stay_ids": long_stay_ids[:8],
+            "overstay_threshold": self.overstay_threshold,
+            "no_parking_violations": len(np_violations),
+            "no_parking_total": len(np_zones),
             "just_changed_count": sum(1 for b in bays if b.get("just_changed")),
             "low_visibility": snap["visibility"] in ("rainy", "low_light"),
             "double_checked_spots": double_chk,
             "agreement_pct": round(confirmed / float(max(1, tot)) * 100.0, 1),
         }
+        snap["notifications"] = self._build_notifications(lane_cfg, snap, self.overstay_threshold)
         return snap
 
     def add_roi(
@@ -349,8 +460,74 @@ class ParkingStateManager:
         polygon: Any,
         compact_2w: bool = False,
         row_label: str = "Custom Added Spots",
+        zone_type: str = "parking",
+        zone_name: str = "",
     ) -> Dict[str, Any]:
         pts = self._validate_polygon(polygon)
+        if zone_type == "no_parking":
+            with self.lock:
+                lane_cfg = self.get_lane_cfg(lane_id)
+                frames = self.sample_frames.get(lane_id, [])
+                if not frames:
+                    raise ValueError(f"Unknown lane: {lane_id}")
+                np_list = lane_cfg.setdefault("no_parking_zones", [])
+                nums = []
+                for z in np_list:
+                    parts = str(z.get("id", "")).split("-")
+                    if len(parts) == 2 and parts[1].isdigit():
+                        nums.append(int(parts[1]))
+                nxt_num = (max(nums) + 1) if nums else 1
+                zid = f"NP-{nxt_num}"
+                zname = (zone_name or "").strip()[:48] or f"No-Parking Zone #{nxt_num}"
+                zdef = {"id": zid, "name": zname, "zone_type": "no_parking", "polygon": pts, "custom_roi": True}
+                np_list.append(copy.deepcopy(zdef))
+                self._save_roi_configs()
+                cur_idx = self.lane_cursor.get(lane_id, 0) % len(frames)
+                cur_fr = frames[cur_idx]
+                model_to_use = self.model_id
+
+            zentry = {
+                "id": zid,
+                "name": zname,
+                "zone_type": "no_parking",
+                "polygon": pts,
+                "status": "unknown",
+                "confidence": 0,
+                "vehicle_type": "none",
+                "stay_streak": 0,
+                "custom_roi": True,
+                "check_status": "pending",
+            }
+            try:
+                img_abs = os.path.join(BASE_DIR, cur_fr["image_path"])
+                check = classify_calibrated_bays(
+                    img_abs,
+                    [{"id": 900 + nxt_num, "polygon": pts}],
+                    model_id=model_to_use,
+                    mode="contact_sheet",
+                )
+                if check["bays"]:
+                    cb = check["bays"][0]
+                    zentry["status"] = "violation" if cb["status"] == "occupied" else "clear"
+                    zentry["confidence"] = cb["confidence"]
+                    zentry["vehicle_type"] = cb["vehicle_type"]
+                    zentry["stay_streak"] = 1 if zentry["status"] == "violation" else 0
+                    zentry["check_status"] = "confirmed"
+                    with self.lock:
+                        self.total_cost_usd += float(check["bedrock"]["cost_usd"])
+            except Exception as e:
+                print(f"[NP ROI ADD] Instant check deferred for {zid}: {e}")
+            zentry["reason"] = self._explain_no_parking_zone(zentry)
+
+            with self.lock:
+                snap = self.lane_latest.get(lane_id)
+                if snap:
+                    snap.setdefault("no_parking_zones", []).append(zentry)
+                    self._recompute_snapshot_metrics(lane_cfg, snap)
+                self._save_state()
+            if snap:
+                self._broadcast("scan_complete", {"lane_id": lane_id, "snapshot": snap})
+            return {"ok": True, "zone": zentry, "bay": zentry, "snapshot": snap}
         with self.lock:
             lane_cfg = self.get_lane_cfg(lane_id)
             frames = self.sample_frames.get(lane_id, [])
@@ -420,7 +597,26 @@ class ParkingStateManager:
             self._broadcast("scan_complete", {"lane_id": lane_id, "snapshot": snap})
         return {"ok": True, "bay": bay_entry, "snapshot": snap}
 
-    def delete_roi(self, lane_id: str, bay_id: int) -> Dict[str, Any]:
+    def delete_roi(self, lane_id: str, bay_id: Any = None, zone_id: Optional[str] = None, zone_type: str = "parking") -> Dict[str, Any]:
+        target_zid = zone_id or (str(bay_id) if bay_id is not None and str(bay_id).upper().startswith("NP-") else None)
+        if zone_type == "no_parking" or target_zid:
+            zid = str(target_zid or bay_id)
+            with self.lock:
+                lane_cfg = self.get_lane_cfg(lane_id)
+                before = len(lane_cfg.get("no_parking_zones", []))
+                lane_cfg["no_parking_zones"] = [z for z in lane_cfg.get("no_parking_zones", []) if str(z.get("id")) != zid]
+                if len(lane_cfg["no_parking_zones"]) == before:
+                    raise KeyError(f"No-Parking zone {zid} not found in {lane_id}")
+                self._save_roi_configs()
+                snap = self.lane_latest.get(lane_id)
+                if snap:
+                    snap["no_parking_zones"] = [z for z in snap.get("no_parking_zones", []) if str(z.get("id")) != zid]
+                    self._recompute_snapshot_metrics(lane_cfg, snap)
+                self._save_state()
+            if snap:
+                self._broadcast("scan_complete", {"lane_id": lane_id, "snapshot": snap})
+            return {"ok": True, "deleted_id": zid, "snapshot": snap}
+
         bid = int(bay_id)
         with self.lock:
             lane_cfg = self.get_lane_cfg(lane_id)
@@ -647,8 +843,52 @@ class ParkingStateManager:
                 else:
                     b["just_changed"] = False
                 b["check_status"] = "confirmed" if int(b.get("confidence", 0)) >= 85 else "auto_resolved"
-                if b["stay_streak"] >= 4:
+                if b["stay_streak"] >= self.overstay_threshold:
                     long_stay_ids.append(bid)
+
+            # Check No-Parking zones separately (excluded from parking capacity counts)
+            np_defs = lane_cfg.get("no_parking_zones", [])
+            prev_np_map = {str(z["id"]): z for z in (prev_latest.get("no_parking_zones", []) if prev_latest else [])}
+            np_results: List[Dict[str, Any]] = []
+            np_cost = 0.0
+            if np_defs:
+                try:
+                    pseudo_bays = [{"id": 900 + i + 1, "polygon": z["polygon"]} for i, z in enumerate(np_defs)]
+                    np_chk = classify_calibrated_bays(image_path=img_abs, bays=pseudo_bays, model_id=model_to_use, mode="contact_sheet")
+                    np_cost = float(np_chk["bedrock"]["cost_usd"])
+                    by_pid = {int(b["id"]): b for b in np_chk["bays"]}
+                    for i, z in enumerate(np_defs):
+                        cb = by_pid.get(900 + i + 1, {})
+                        st = "violation" if cb.get("status") == "occupied" else ("clear" if cb.get("status") == "available" else "unknown")
+                        prev_z = prev_np_map.get(str(z["id"]))
+                        streak = (int(prev_z.get("stay_streak", 0)) + 1) if (st == "violation" and prev_z and prev_z.get("status") == "violation") else (1 if st == "violation" else 0)
+                        np_results.append({
+                            "id": z["id"],
+                            "name": z.get("name", f"No-Parking Zone {z['id']}"),
+                            "zone_type": "no_parking",
+                            "polygon": z["polygon"],
+                            "status": st,
+                            "confidence": int(cb.get("confidence", 0)),
+                            "vehicle_type": cb.get("vehicle_type", "none"),
+                            "stay_streak": streak,
+                            "custom_roi": bool(z.get("custom_roi", False)),
+                            "check_status": "confirmed" if int(cb.get("confidence", 0)) >= 85 else "auto_resolved",
+                        })
+                except Exception as e:
+                    print(f"[NP SCAN] Deferred No-Parking check for {lane_id}: {e}")
+                    for z in np_defs:
+                        np_results.append({
+                            "id": z["id"],
+                            "name": z.get("name", f"No-Parking Zone {z['id']}"),
+                            "zone_type": "no_parking",
+                            "polygon": z["polygon"],
+                            "status": "unknown",
+                            "confidence": 0,
+                            "vehicle_type": "none",
+                            "stay_streak": 0,
+                            "custom_roi": bool(z.get("custom_roi", False)),
+                            "check_status": "pending",
+                        })
 
             auto_alerts = {
                 "long_stay_count": len(long_stay_ids),
@@ -687,6 +927,7 @@ class ParkingStateManager:
                 "visibility": self._reconcile_visibility(fr["weather"], res["visibility"]),
                 "recommended_cluster": best_cluster,
                 "bays": res["bays"],
+                "no_parking_zones": np_results,
                 "auto_alerts": auto_alerts,
                 "gt_empty": fr["gt_empty"],
                 "gt_occupied": fr["gt_occupied"],
@@ -715,7 +956,7 @@ class ParkingStateManager:
                 )
                 self.lane_history[lane_id] = self.lane_history[lane_id][-40:]
                 self.total_scans_completed += 1
-                self.total_cost_usd += float(res["bedrock"]["cost_usd"])
+                self.total_cost_usd += float(res["bedrock"]["cost_usd"]) + np_cost
                 self.is_scanning = False
                 if reason != "startup":
                     self.next_scan_at = time.time() + self.interval_seconds
@@ -767,7 +1008,7 @@ class ParkingStateManager:
                 self.custom_uploads.append(result)
                 self.custom_uploads = self.custom_uploads[-10:]
                 self.total_scans_completed += 1
-                self.total_cost_usd += float(res["bedrock"]["cost_usd"])
+                self.total_cost_usd += float(res["bedrock"]["cost_usd"]) + np_cost
                 self.is_scanning = False
                 self._save_state()
             self._broadcast("upload_complete", result)
@@ -801,6 +1042,7 @@ class ParkingStateManager:
         inference_mode: Optional[str] = None,
         active_lane_id: Optional[str] = None,
         motion_threshold: Optional[float] = None,
+        overstay_threshold: Optional[int] = None,
     ) -> Dict[str, Any]:
         with self.lock:
             if auto_enabled is not None:
@@ -818,6 +1060,13 @@ class ParkingStateManager:
                 self.active_lane_id = active_lane_id
             if motion_threshold is not None:
                 self.motion_threshold = max(0.0, min(50.0, float(motion_threshold)))
+            if overstay_threshold is not None:
+                self.overstay_threshold = max(2, min(10, int(overstay_threshold)))
+                for lane in self.lanes_cfg["lanes"]:
+                    snap = self.lane_latest.get(lane["id"])
+                    if snap:
+                        self._recompute_snapshot_metrics(lane, snap)
+                self._save_state()
             self._wake_event.set()
         meta = self.get_status_meta()
         self._broadcast("tick", meta)
@@ -835,6 +1084,7 @@ class ParkingStateManager:
                 "model_id": self.model_id,
                 "inference_mode": self.inference_mode,
                 "motion_threshold": self.motion_threshold,
+                "overstay_threshold": self.overstay_threshold,
                 "total_scans_completed": self.total_scans_completed,
                 "total_skipped_motion": self.total_skipped_motion,
                 "total_cost_usd": round(self.total_cost_usd, 6),
@@ -853,8 +1103,13 @@ class ParkingStateManager:
 
         with self.lock:
             lanes_payload = []
+            all_notifications: List[Dict[str, Any]] = []
             for lane in self.lanes_cfg["lanes"]:
                 lid = lane["id"]
+                snap = self.lane_latest.get(lid)
+                if snap:
+                    self._recompute_snapshot_metrics(lane, snap)
+                    all_notifications.extend(snap.get("notifications", []))
                 frames_info = [
                     {
                         "index": fr["index"],
@@ -870,10 +1125,12 @@ class ParkingStateManager:
                     {
                         **lane,
                         "frames": frames_info,
-                        "latest": self.lane_latest.get(lid),
+                        "latest": snap,
                         "history": self.lane_history.get(lid, []),
                     }
                 )
+            sev_rank = {"critical": 0, "high": 1, "warning": 2}
+            all_notifications.sort(key=lambda n: (sev_rank.get(n.get("severity"), 9), -int(n.get("stay_streak", 0))))
             return {
                 "city": self.lanes_cfg["city"],
                 "project": self.lanes_cfg["project"],
@@ -882,6 +1139,7 @@ class ParkingStateManager:
                 "models": MODEL_PRICING,
                 "meta": self.get_status_meta(),
                 "lanes": lanes_payload,
+                "notifications": all_notifications,
                 "rollout_phases": self.lanes_cfg.get("rollout_phases", []),
                 "benchmark": benchmark,
                 "citizen_reports": self.citizen_reports[-20:],

@@ -27,9 +27,16 @@
       box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16); margin-bottom: 14px;
       transition: background 0.3s ease;
     }
-    .hero-signal.good { background: linear-gradient(135deg, #059669 0%, #10B981 100%); }
-    .hero-signal.warn { background: linear-gradient(135deg, #D97706 0%, #F59E0B 100%); }
-    .hero-signal.full { background: linear-gradient(135deg, #B91C1C 0%, #EF4444 100%); }
+    .hero-signal.good { background: linear-gradient(135deg, #047857 0%, #10B981 100%); }
+    .hero-signal.warn { background: linear-gradient(135deg, #EA580C 0%, #F97316 100%); }
+    .hero-signal.full { background: linear-gradient(135deg, #1E3A8A 0%, #0F172A 100%); }
+    .np-notice {
+      display: none; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 14px; border-radius: 12px; margin-bottom: 12px;
+      background: rgba(249, 115, 22, 0.14); border: 1.5px solid rgba(249, 115, 22, 0.45);
+      color: #C2410C; font-size: 0.84rem; font-weight: 800; text-align: center;
+    }
+    .np-notice.show { display: flex; }
     .signal-count { font-size: 5.2rem; font-weight: 800; line-height: 0.95; letter-spacing: -0.04em; }
     .signal-sub { font-size: 1.05rem; font-weight: 800; margin-top: 6px; opacity: 0.96; }
     .signal-turn {
@@ -64,6 +71,8 @@
     </div>
 
     <div class="lane-btn-row" id="drvLaneButtons"></div>
+
+    <div class="np-notice" id="drvNpNotice" role="alert"></div>
 
     <div class="hero-signal good" id="drvHero">
       <div id="drvStatusLabel" style="font-size:0.84rem;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;opacity:0.92;">PARK HERE · FREE SPACE</div>
@@ -227,12 +236,30 @@
 
       document.getElementById('drvImg').src = lat.image_url;
       document.getElementById('drvCamMeta').textContent = `${lane.camera_id} · ${lat.weather}`;
+      const npNotice = document.getElementById('drvNpNotice');
+      const npViolations = (lat.no_parking_zones || []).filter(z => z.status === 'violation');
+      if (npViolations.length) {
+        npNotice.className = 'np-notice show';
+        npNotice.textContent = lang === 'mr'
+          ? '⛔ नो-पार्किंग लेनमध्ये वाहन थांबले आहे — कृपया रस्ता मोकळा ठेवा'
+          : lang === 'hi'
+            ? '⛔ नो-पार्किंग लेन में वाहन खड़ा है — कृपया रास्ता खाली रखें'
+            : `⛔ Vehicle blocking ${npViolations[0].name} — please park inside green bays only`;
+      } else {
+        npNotice.className = 'np-notice';
+      }
+
       const svg = document.getElementById('drvSvg');
       svg.innerHTML = lat.bays.map(b => {
         const pts = b.polygon.map(p => p.join(',')).join(' ');
-        const fill = b.status === 'available' ? 'rgba(16,185,129,0.38)' : 'rgba(239,68,68,0.28)';
-        const stroke = b.status === 'available' ? '#10B981' : '#EF4444';
+        const fill = b.status === 'available' ? 'rgba(16,185,129,0.40)' : 'rgba(15,23,42,0.42)';
+        const stroke = b.status === 'available' ? '#10B981' : '#94A3B8';
         return `<polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="0.003"/>`;
+      }).join('') + (lat.no_parking_zones || []).map(z => {
+        const pts = z.polygon.map(p => p.join(',')).join(' ');
+        return z.status === 'violation'
+          ? `<polygon points="${pts}" fill="rgba(249,115,22,0.52)" stroke="#F97316" stroke-width="0.006"/>`
+          : `<polygon points="${pts}" fill="rgba(249,115,22,0.10)" stroke="#FB923C" stroke-dasharray="0.012 0.008" stroke-width="0.003"/>`;
       }).join('');
 
       const altLane = lanes.find(l => l.id === lane.nearest_alt_lane) || lanes[0];

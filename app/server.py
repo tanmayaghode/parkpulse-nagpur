@@ -160,6 +160,7 @@ class ParkPulseHandler(BaseHTTPRequestHandler):
                     inference_mode=body.get("inference_mode"),
                     active_lane_id=body.get("active_lane_id"),
                     motion_threshold=body.get("motion_threshold"),
+                    overstay_threshold=body.get("overstay_threshold"),
                 )
                 return self._send_json({"ok": True, "meta": meta})
 
@@ -180,13 +181,17 @@ class ParkPulseHandler(BaseHTTPRequestHandler):
                     lane_id=body.get("lane_id") or STATE_MANAGER.active_lane_id,
                     polygon=body.get("polygon", []),
                     compact_2w=bool(body.get("compact_2w", False)),
+                    zone_type=str(body.get("zone_type", "parking")),
+                    zone_name=str(body.get("zone_name", "")),
                 )
                 return self._send_json({**out, "meta": STATE_MANAGER.get_status_meta()})
 
             if path == "/api/roi/delete":
                 out = STATE_MANAGER.delete_roi(
                     lane_id=body.get("lane_id") or STATE_MANAGER.active_lane_id,
-                    bay_id=int(body["bay_id"]),
+                    bay_id=body.get("bay_id"),
+                    zone_id=body.get("zone_id"),
+                    zone_type=str(body.get("zone_type", "parking")),
                 )
                 return self._send_json({**out, "meta": STATE_MANAGER.get_status_meta()})
 

@@ -984,7 +984,7 @@
       ],
       "gt_empty": 22,
       "gt_occupied": 6,
-      "gt_total": 28
+      "gt_total": 44
     },
     {
       "frame_id": "sitabuldi_02",
@@ -1970,7 +1970,7 @@
       ],
       "gt_empty": 17,
       "gt_occupied": 11,
-      "gt_total": 28
+      "gt_total": 44
     },
     {
       "frame_id": "sitabuldi_03",
@@ -2956,7 +2956,7 @@
       ],
       "gt_empty": 9,
       "gt_occupied": 19,
-      "gt_total": 28
+      "gt_total": 44
     },
     {
       "frame_id": "sitabuldi_04",
@@ -3942,7 +3942,7 @@
       ],
       "gt_empty": 14,
       "gt_occupied": 14,
-      "gt_total": 28
+      "gt_total": 44
     },
     {
       "frame_id": "sitabuldi_05",
@@ -4928,7 +4928,7 @@
       ],
       "gt_empty": 5,
       "gt_occupied": 23,
-      "gt_total": 28
+      "gt_total": 44
     },
     {
       "frame_id": "sitabuldi_06",
@@ -5914,7 +5914,7 @@
       ],
       "gt_empty": 4,
       "gt_occupied": 24,
-      "gt_total": 28
+      "gt_total": 44
     }
   ],
   "dharampeth": [

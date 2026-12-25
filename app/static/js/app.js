@@ -48,7 +48,60 @@
     uploadResult: null,
     sse: null,
     busyScan: false,
+    // ROI editor state for main camera and uploaded photo
+    roiMode: null,          // null | 'add' | 'delete'
+    roiDraftPts: [],
+    roiDragStart: null,
+    roiDragCur: null,
+    upRoiMode: null,        // null | 'add' | 'delete'
+    upDraftPts: [],
+    upDragStart: null,
+    upDragCur: null,
   };
+
+  function explainBayClient(b) {
+    if (b.reason) return b.reason;
+    const conf = b.confidence || 85;
+    if (b.status === 'available') {
+      return b.check_status === 'double_checked'
+        ? `Spot #${b.id} shows empty pavement. A zoomed tie-breaker resolved an earlier shade/angle disagreement (${conf}%).`
+        : `Spot #${b.id} shows clear empty pavement with no vehicle body inside (${conf}% confidence).`;
+    }
+    if (b.status === 'occupied') {
+      const stay = (b.stay_streak || 0) >= 4 ? ` Parked across ${b.stay_streak} checks straight (Long-Stay Watch).` : '';
+      return b.check_status === 'double_checked'
+        ? `Spot #${b.id} contains a parked vehicle. A zoomed tie-breaker resolved an earlier shadow/edge disagreement (${conf}%).${stay}`
+        : `Spot #${b.id} contains a parked vehicle body inside the spot outline (${conf}% confidence).${stay}`;
+    }
+    return `Spot #${b.id} is ready for automatic checking on the next cycle.`;
+  }
+
+  function buildDraftSvg(pts, dragStart, dragCur) {
+    let out = '';
+    if (dragStart && dragCur) {
+      const x = Math.min(dragStart[0], dragCur[0]);
+      const y = Math.min(dragStart[1], dragCur[1]);
+      const w = Math.abs(dragCur[0] - dragStart[0]);
+      const h = Math.abs(dragCur[1] - dragStart[1]);
+      out += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(37,99,235,0.22)" stroke="#2563EB" stroke-width="0.004" stroke-dasharray="0.012 0.008" style="pointer-events:none;"/>`;
+    }
+    if (pts.length) {
+      const pstr = pts.map((p) => p.join(',')).join(' ');
+      out += `<polyline points="${pstr}" fill="rgba(37,99,235,0.18)" stroke="#2563EB" stroke-width="0.004" stroke-dasharray="0.01 0.007" style="pointer-events:none;"/>`;
+      pts.forEach((p, i) => {
+        out += `<circle cx="${p[0]}" cy="${p[1]}" r="0.011" fill="#F97316" stroke="#FFFFFF" stroke-width="0.003" style="pointer-events:none;"/>
+          <text x="${p[0]}" y="${p[1] + 0.004}" text-anchor="middle" fill="#FFFFFF" font-size="0.011" font-weight="800" style="pointer-events:none;">${i + 1}</text>`;
+      });
+    }
+    return out;
+  }
+
+  function svgNormPoint(svgEl, ev) {
+    const rect = svgEl.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+    const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / Math.max(1, rect.height)));
+    return [Number(x.toFixed(4)), Number(y.toFixed(4))];
+  }
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s)
@@ -331,6 +384,7 @@
 
     $('cameraImg').src = lat.image_url;
     $('hudWeather').textContent = `${lat.weather.toUpperCase()} · ${lat.visibility}`;
+    $('roiCountLabel').textContent = `${lat.total_count} active spots`;
     $('hudAccuracy').textContent = lat.gt_eval
       ? `Verified ${lat.gt_eval.accuracy_pct}% (${lat.gt_eval.correct}/${lat.gt_eval.total})`
       : `${lat.avg_confidence}% confidence`;
@@ -418,13 +472,21 @@
             style="pointer-events:none;paint-order:stroke;stroke:rgba(15,23,42,0.88);stroke-width:0.005;">${b.id}</text>` : ''}
         </g>`;
     });
-    svg.innerHTML = parts.join('');
+    svg.innerHTML = parts.join('') + buildDraftSvg(state.roiDraftPts, state.roiDragStart, state.roiDragCur);
 
     svg.querySelectorAll('.cam-poly').forEach((poly) => {
       const bid = Number(poly.dataset.bid);
       poly.addEventListener('mouseenter', () => setHighlight(bid));
       poly.addEventListener('mouseleave', () => setHighlight(null));
-      poly.addEventListener('click', () => selectBay(bid));
+      poly.addEventListener('click', (ev) => {
+        if (state.roiMode === 'add') return;
+        ev.stopPropagation();
+        if (state.roiMode === 'delete') {
+          deleteLaneRoi(bid);
+        } else {
+          selectBay(bid);
+        }
+      });
     });
   }
 
@@ -483,7 +545,10 @@
       const bid = Number(el.dataset.bid);
       el.addEventListener('mouseenter', () => setHighlight(bid));
       el.addEventListener('mouseleave', () => setHighlight(null));
-      el.addEventListener('click', () => selectBay(bid));
+      el.addEventListener('click', () => {
+        if (state.roiMode === 'delete') deleteLaneRoi(bid);
+        else selectBay(bid);
+      });
     });
   }
 
@@ -505,16 +570,25 @@
   function renderSelectedBay(lane, lat) {
     const badge = $('selBayBadge');
     const body = $('selBayBody');
+    const delBtn = $('btnDeleteSelected');
     if (state.selectedBayId == null) {
       badge.textContent = 'Select a spot';
       badge.className = 'badge badge-blue mono';
-      body.innerHTML = 'Tap any green or red spot above to see its status, confidence level, vehicle fit, walking distance, and whether it stayed parked across multiple checks — all detected automatically.';
+      delBtn.style.display = 'none';
+      body.innerHTML = 'Tap any green or red spot above to see its status, plain-English explanation, confidence level, vehicle fit, walking distance, and stay duration.';
       return;
     }
     const b = lat.bays.find((x) => x.id === state.selectedBayId);
-    if (!b) return;
+    if (!b) {
+      state.selectedBayId = null;
+      delBtn.style.display = 'none';
+      return;
+    }
     badge.textContent = `Spot #${b.id} · ${b.status === 'available' ? 'FREE' : b.status === 'occupied' ? 'OCCUPIED' : 'RECHECKING'}`;
     badge.className = `badge mono ${b.status === 'available' ? 'badge-teal' : b.status === 'occupied' ? 'badge-red' : 'badge-amber'}`;
+    delBtn.style.display = 'inline-flex';
+    delBtn.textContent = `Delete Spot #${b.id}`;
+    delBtn.onclick = () => deleteLaneRoi(b.id);
 
     const verifyText = b.check_status === 'double_checked'
       ? 'Double-checked automatically'
@@ -533,10 +607,160 @@
         <div><div style="font-size:0.70rem;color:var(--text-dim);font-weight:700;">STAY DURATION</div><div style="font-weight:800;font-size:0.88rem;">${esc(stayText)}</div></div>
         <div><div style="font-size:0.70rem;color:var(--text-dim);font-weight:700;">CHECK STATUS</div><div style="font-weight:700;font-size:0.82rem;">${esc(gtLine)}</div></div>
       </div>
+      <div class="explain-box"><strong>Why this status?</strong> ${esc(explainBayClient(b))}</div>
       <div style="margin-top:8px;font-size:0.76rem;color:var(--text-dim);">
-        ${b.compact_2w ? '<strong>2-Wheeler / Compact friendly</strong> · ' : ''}${lane.walk_meters}m walk to ${esc(lane.main_street_short)} · ${esc(lane.legal_status)}
+        ${b.compact_2w ? '<strong>2-Wheeler / Compact friendly</strong> · ' : ''}${lane.walk_meters}m walk to ${esc(lane.main_street_short)} · ${esc(lane.legal_status)}${b.custom_roi ? ' · <strong>Custom Added Spot</strong>' : ''}
       </div>
     `;
+  }
+
+  // ---------- ROI Editor (Add / Delete / Reset Spots) ----------
+  function syncRoiToolbar() {
+    const addBtn = $('btnAddRoi');
+    const delBtn = $('btnDelRoi');
+    const hint = $('roiHint');
+    const stage = $('cameraStage');
+    addBtn.classList.toggle('add-active', state.roiMode === 'add');
+    delBtn.classList.toggle('del-active', state.roiMode === 'delete');
+    addBtn.textContent = state.roiMode === 'add' ? 'Cancel Add' : '+ Add Spot';
+    delBtn.textContent = state.roiMode === 'delete' ? 'Exit Delete' : '− Delete Spot';
+    stage.classList.toggle('draw-mode', state.roiMode === 'add');
+    stage.classList.toggle('del-mode', state.roiMode === 'delete');
+    if (state.roiMode === 'add') {
+      hint.className = 'roi-hint show-add';
+      hint.textContent = `Add Spot: click 4 corners around the parking bay (${state.roiDraftPts.length}/4) — or click & drag a box · Esc to cancel`;
+    } else if (state.roiMode === 'delete') {
+      hint.className = 'roi-hint show-del';
+      hint.textContent = 'Delete Mode: click any spot on the camera photo or 2D Parking Map to remove it immediately.';
+    } else {
+      hint.className = 'roi-hint';
+      hint.textContent = '';
+    }
+    const lane = activeLane();
+    if (lane && lane.latest) renderCameraOverlay(lane.latest);
+  }
+
+  $('btnAddRoi').addEventListener('click', () => {
+    state.roiMode = state.roiMode === 'add' ? null : 'add';
+    state.roiDraftPts = [];
+    state.roiDragStart = null;
+    state.roiDragCur = null;
+    syncRoiToolbar();
+  });
+  $('btnDelRoi').addEventListener('click', () => {
+    state.roiMode = state.roiMode === 'delete' ? null : 'delete';
+    state.roiDraftPts = [];
+    syncRoiToolbar();
+  });
+  $('btnResetRoi').addEventListener('click', () => resetLaneRois());
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (state.roiMode) { state.roiMode = null; state.roiDraftPts = []; state.roiDragStart = null; state.roiDragCur = null; syncRoiToolbar(); }
+      if (state.upRoiMode) { state.upRoiMode = null; state.upDraftPts = []; state.upDragStart = null; state.upDragCur = null; syncUpRoiToolbar(); }
+    }
+  });
+
+  const camSvg = $('cameraSvg');
+  camSvg.addEventListener('mousedown', (e) => {
+    if (state.roiMode !== 'add') return;
+    e.preventDefault();
+    state.roiDragStart = svgNormPoint(camSvg, e);
+    state.roiDragCur = state.roiDragStart;
+  });
+  camSvg.addEventListener('mousemove', (e) => {
+    if (state.roiMode !== 'add' || !state.roiDragStart) return;
+    state.roiDragCur = svgNormPoint(camSvg, e);
+    const lane = activeLane();
+    if (lane && lane.latest) renderCameraOverlay(lane.latest);
+  });
+  camSvg.addEventListener('mouseup', (e) => {
+    if (state.roiMode !== 'add' || !state.roiDragStart) return;
+    const end = svgNormPoint(camSvg, e);
+    const dx = Math.abs(end[0] - state.roiDragStart[0]);
+    const dy = Math.abs(end[1] - state.roiDragStart[1]);
+    if (dx > 0.02 && dy > 0.02) {
+      const x1 = Math.min(state.roiDragStart[0], end[0]);
+      const y1 = Math.min(state.roiDragStart[1], end[1]);
+      const x2 = Math.max(state.roiDragStart[0], end[0]);
+      const y2 = Math.max(state.roiDragStart[1], end[1]);
+      state.roiDragStart = null; state.roiDragCur = null; state.roiDraftPts = [];
+      addLaneRoi([[x1, y1], [x2, y1], [x2, y2], [x1, y2]]);
+    } else {
+      state.roiDragStart = null; state.roiDragCur = null;
+      state.roiDraftPts.push(end);
+      if (state.roiDraftPts.length >= 4) {
+        const pts = state.roiDraftPts.slice(0, 4);
+        state.roiDraftPts = [];
+        addLaneRoi(pts);
+      } else {
+        syncRoiToolbar();
+      }
+    }
+  });
+
+  async function addLaneRoi(polygon) {
+    const lane = activeLane();
+    if (!lane) return;
+    showToast('Adding spot & checking availability...');
+    try {
+      const r = await fetch('/api/roi/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lane_id: lane.id, polygon }),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error || 'Could not add spot');
+      state.roiMode = null;
+      state.selectedBayId = d.bay.id;
+      syncRoiToolbar();
+      await fetchState();
+      showToast(`Added Spot #${d.bay.id} (${d.bay.status === 'available' ? 'FREE' : d.bay.status === 'occupied' ? 'OCCUPIED' : 'saved'})`);
+    } catch (e) {
+      showToast(`Could not add spot: ${e.message}`, 4500);
+      syncRoiToolbar();
+    }
+  }
+
+  async function deleteLaneRoi(bayId) {
+    const lane = activeLane();
+    if (!lane) return;
+    try {
+      const r = await fetch('/api/roi/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lane_id: lane.id, bay_id: bayId }),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error || 'Could not delete spot');
+      if (state.selectedBayId === bayId) state.selectedBayId = null;
+      await fetchState();
+      showToast(`Deleted Spot #${bayId}`);
+    } catch (e) {
+      showToast(`Could not delete spot: ${e.message}`, 4500);
+    }
+  }
+
+  async function resetLaneRois() {
+    const lane = activeLane();
+    if (!lane) return;
+    showToast('Restoring original spots...');
+    try {
+      const r = await fetch('/api/roi/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lane_id: lane.id }),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error || 'Could not reset spots');
+      state.selectedBayId = null;
+      state.roiMode = null;
+      syncRoiToolbar();
+      await fetchState();
+      showToast(`Reset ${lane.name} to default spots`);
+    } catch (e) {
+      showToast(`Could not reset: ${e.message}`, 4500);
+    }
   }
 
   function renderAutoAlerts(lane, lat) {
@@ -681,6 +905,115 @@
     reader.readAsDataURL(file);
   }
 
+  function syncUpRoiToolbar() {
+    const addBtn = $('btnUpAddRoi');
+    const delBtn = $('btnUpDelRoi');
+    const hint = $('uploadRoiHint');
+    const stage = $('uploadStage');
+    if (!addBtn) return;
+    addBtn.classList.toggle('add-active', state.upRoiMode === 'add');
+    delBtn.classList.toggle('del-active', state.upRoiMode === 'delete');
+    addBtn.textContent = state.upRoiMode === 'add' ? 'Cancel Add' : '+ Add Spot';
+    delBtn.textContent = state.upRoiMode === 'delete' ? 'Exit Delete' : '− Delete Spot';
+    stage.classList.toggle('draw-mode', state.upRoiMode === 'add');
+    stage.classList.toggle('del-mode', state.upRoiMode === 'delete');
+    if (state.upRoiMode === 'add') {
+      hint.className = 'roi-hint show-add';
+      hint.textContent = `Add Spot: click 4 corners (${state.upDraftPts.length}/4) — or drag a box · Esc to cancel`;
+    } else if (state.upRoiMode === 'delete') {
+      hint.className = 'roi-hint show-del';
+      hint.textContent = 'Delete Mode: click any box on the uploaded photo or map to remove it.';
+    } else {
+      hint.className = 'roi-hint';
+      hint.textContent = '';
+    }
+    if (state.uploadResult) renderUploadResult(state.uploadResult);
+  }
+
+  $('btnUpAddRoi').addEventListener('click', () => {
+    state.upRoiMode = state.upRoiMode === 'add' ? null : 'add';
+    state.upDraftPts = []; state.upDragStart = null; state.upDragCur = null;
+    syncUpRoiToolbar();
+  });
+  $('btnUpDelRoi').addEventListener('click', () => {
+    state.upRoiMode = state.upRoiMode === 'delete' ? null : 'delete';
+    state.upDraftPts = [];
+    syncUpRoiToolbar();
+  });
+
+  const upSvg = $('uploadPreviewSvg');
+  upSvg.addEventListener('mousedown', (e) => {
+    if (state.upRoiMode !== 'add' || !state.uploadResult) return;
+    e.preventDefault();
+    state.upDragStart = svgNormPoint(upSvg, e);
+    state.upDragCur = state.upDragStart;
+  });
+  upSvg.addEventListener('mousemove', (e) => {
+    if (state.upRoiMode !== 'add' || !state.upDragStart || !state.uploadResult) return;
+    state.upDragCur = svgNormPoint(upSvg, e);
+    renderUploadResult(state.uploadResult);
+  });
+  upSvg.addEventListener('mouseup', (e) => {
+    if (state.upRoiMode !== 'add' || !state.upDragStart || !state.uploadResult) return;
+    const end = svgNormPoint(upSvg, e);
+    const dx = Math.abs(end[0] - state.upDragStart[0]);
+    const dy = Math.abs(end[1] - state.upDragStart[1]);
+    if (dx > 0.02 && dy > 0.02) {
+      const x1 = Math.min(state.upDragStart[0], end[0]), y1 = Math.min(state.upDragStart[1], end[1]);
+      const x2 = Math.max(state.upDragStart[0], end[0]), y2 = Math.max(state.upDragStart[1], end[1]);
+      state.upDragStart = null; state.upDragCur = null; state.upDraftPts = [];
+      addUploadRoi([[x1, y1], [x2, y1], [x2, y2], [x1, y2]]);
+    } else {
+      state.upDragStart = null; state.upDragCur = null;
+      state.upDraftPts.push(end);
+      if (state.upDraftPts.length >= 4) {
+        const pts = state.upDraftPts.slice(0, 4);
+        state.upDraftPts = [];
+        addUploadRoi(pts);
+      } else {
+        syncUpRoiToolbar();
+      }
+    }
+  });
+
+  async function addUploadRoi(polygon) {
+    if (!state.uploadResult) return;
+    showToast('Adding & checking new spot...');
+    try {
+      const r = await fetch('/api/upload/roi/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ upload_id: state.uploadResult.upload_id, polygon }),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error || 'Could not add spot');
+      state.uploadResult = d.result;
+      state.upRoiMode = null;
+      syncUpRoiToolbar();
+      showToast(`Added Spot #${d.bay.id} (${d.bay.status.toUpperCase()})`);
+    } catch (e) {
+      showToast(`Could not add spot: ${e.message}`, 4500);
+    }
+  }
+
+  async function deleteUploadRoi(bayId) {
+    if (!state.uploadResult) return;
+    try {
+      const r = await fetch('/api/upload/roi/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ upload_id: state.uploadResult.upload_id, bay_id: bayId }),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error || 'Could not delete spot');
+      state.uploadResult = d.result;
+      renderUploadResult(d.result);
+      showToast(`Deleted Spot #${bayId}`);
+    } catch (e) {
+      showToast(`Could not delete spot: ${e.message}`, 4500);
+    }
+  }
+
   function renderUploadResult(res) {
     $('uploadResultGrid').style.display = 'grid';
     $('uploadPreviewImg').src = res.image_url;
@@ -695,17 +1028,28 @@
       const cy = b.polygon.reduce((s, p) => s + p[1], 0) / b.polygon.length;
       const fill = b.status === 'available' ? 'rgba(16,185,129,0.34)' : 'rgba(239,68,68,0.36)';
       const stroke = b.status === 'available' ? '#10B981' : '#EF4444';
-      return `<polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="0.004"/>
+      return `<polygon class="cam-poly" data-ubid="${b.id}" points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="0.004"/>
         <text x="${cx}" y="${cy + 0.01}" text-anchor="middle" fill="#fff" font-size="0.026" font-weight="800"
-          style="paint-order:stroke;stroke:#0F172A;stroke-width:0.006;">${b.id}</text>`;
-    }).join('');
+          style="pointer-events:none;paint-order:stroke;stroke:#0F172A;stroke-width:0.006;">${b.id}</text>`;
+    }).join('') + buildDraftSvg(state.upDraftPts, state.upDragStart, state.upDragCur);
+
+    $('uploadPreviewSvg').querySelectorAll('[data-ubid]').forEach((el) => {
+      el.addEventListener('click', (ev) => {
+        if (state.upRoiMode === 'delete') { ev.stopPropagation(); deleteUploadRoi(Number(el.dataset.ubid)); }
+      });
+    });
 
     const cols = Math.min(8, Math.max(4, Math.ceil(Math.sqrt(res.bays.length || 1) * 1.4)));
     $('uploadTwinCanvas').innerHTML = `<div class="twin-bay-row" style="grid-template-columns:repeat(${cols}, 1fr);gap:8px;">` +
-      res.bays.map((b) => `<div class="twin-bay ${b.status}">
+      res.bays.map((b) => `<div class="twin-bay ${b.status}" data-utbid="${b.id}" title="${esc(explainBayClient(b))}">
         <span class="twin-bay-icon">${bayIconSvg(b.status, false)}</span>
         <span class="twin-bay-id">${b.id}</span>
       </div>`).join('') + '</div>';
+    $('uploadTwinCanvas').querySelectorAll('[data-utbid]').forEach((el) => {
+      el.addEventListener('click', () => {
+        if (state.upRoiMode === 'delete') deleteUploadRoi(Number(el.dataset.utbid));
+      });
+    });
   }
 
   // ---------- Impact & Cost Tab ----------

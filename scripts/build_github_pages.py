@@ -128,6 +128,133 @@ js = js.replace(
     "$('modelSelect').addEventListener('change', async (e) => {\n    if (IS_STATIC) { state.data.meta.model_id = e.target.value; $('calcModel').value = e.target.value; updateCostCalc(); showToast(`Preview accuracy level: ${tierLabelFor(e.target.value)}`); return; }",
 )
 js = js.replace(
+    "async function addLaneRoi(polygon) {",
+    """function staticSaveRoiEdits() {
+    const store = {};
+    state.data.lanes.forEach((l) => {
+      store[l.id] = {
+        added: l._customAdded || [],
+        deleted: l._customDeleted || [],
+      };
+    });
+    localStorage.setItem('parkpulse_roi_edits_v1', JSON.stringify(store));
+  }
+  function staticRecomputeLaneSnap(lane, snap) {
+    const bays = snap.bays;
+    const avail = bays.filter((b) => b.status === 'available').length;
+    const occ = bays.filter((b) => b.status === 'occupied').length;
+    const tot = bays.length;
+    const smap = {};
+    bays.forEach((b) => { smap[b.id] = b.status; });
+    let best = [];
+    (lane.row_groups || []).forEach((rg) => {
+      let run = [];
+      rg.ids.forEach((id) => {
+        if (smap[id] === 'available') { run.push(id); if (run.length > best.length) best = run.slice(); }
+        else run = [];
+      });
+    });
+    snap.available_count = avail;
+    snap.occupied_count = occ;
+    snap.total_count = tot;
+    snap.occupancy_pct = tot ? Math.round((occ / tot) * 1000) / 10 : 0;
+    snap.recommended_cluster = best;
+    const pctFree = tot ? ((avail / tot) * 100).toFixed(1) : '0.0';
+    snap.scene_notes = avail === 0
+      ? `All ${tot} mapped spots are currently occupied.`
+      : (best.length >= 2
+          ? `${avail} of ${tot} spots open (${pctFree}% free) — best cluster: Spots ${best.slice(0, 5).join(', ')}${best.length > 5 ? '+' : ''} (${best.length} together).`
+          : `${avail} of ${tot} spots open (${pctFree}% free) across mapped bays.`);
+    bays.forEach((b) => { b.reason = explainBayClient(b); });
+  }
+  function staticApplyRoiEdits(lane) {
+    const raw = JSON.parse(localStorage.getItem('parkpulse_roi_edits_v1') || '{}');
+    const ed = raw[lane.id];
+    if (!ed) return;
+    lane._customAdded = ed.added || [];
+    lane._customDeleted = ed.deleted || [];
+    const delSet = new Set(lane._customDeleted);
+    if (delSet.size) {
+      lane.row_groups = lane.row_groups.map((rg) => ({ label: rg.label, ids: rg.ids.filter((id) => !delSet.has(id)) })).filter((rg) => rg.ids.length);
+      lane.snapshots.forEach((s) => { s.bays = s.bays.filter((b) => !delSet.has(b.id)); });
+    }
+    if (lane._customAdded.length) {
+      const ids = lane._customAdded.map((a) => a.id);
+      lane.row_groups.push({ label: `Custom Added Spots (${ids.length})`, ids });
+      lane.snapshots.forEach((s) => {
+        lane._customAdded.forEach((a) => {
+          s.bays.push({ id: a.id, polygon: a.polygon, status: 'unknown', confidence: 0, vehicle_type: 'none', gt_occupied: null, custom_roi: true, check_status: 'pending', stay_streak: 0, reason: `Spot #${a.id} outline saved in this browser. Live pixel checking runs automatically in the local app (./start.sh).` });
+        });
+      });
+    }
+    lane.snapshots.forEach((s) => staticRecomputeLaneSnap(lane, s));
+  }
+  async function addLaneRoi(polygon) {
+    if (IS_STATIC) {
+      const lane = activeLane();
+      if (!lane) return;
+      const allIds = lane.snapshots[0].bays.map((b) => b.id);
+      const newId = allIds.length ? Math.max(...allIds) + 1 : 1;
+      lane._customAdded = lane._customAdded || [];
+      lane._customAdded.push({ id: newId, polygon });
+      let rg = lane.row_groups.find((g) => g.label.startsWith('Custom Added Spots'));
+      if (!rg) { rg = { label: 'Custom Added Spots (1)', ids: [newId] }; lane.row_groups.push(rg); }
+      else { rg.ids.push(newId); rg.label = `Custom Added Spots (${rg.ids.length})`; }
+      lane.snapshots.forEach((s) => {
+        s.bays.push({ id: newId, polygon, status: 'unknown', confidence: 0, vehicle_type: 'none', gt_occupied: null, custom_roi: true, check_status: 'pending', stay_streak: 0, reason: `Spot #${newId} outline saved in this browser. Run ./start.sh locally for automatic camera checking.` });
+        staticRecomputeLaneSnap(lane, s);
+      });
+      staticApplySnapshot(lane, staticCursor[lane.id] || 0);
+      staticSaveRoiEdits();
+      state.roiMode = null; state.selectedBayId = newId;
+      syncRoiToolbar(); renderAll();
+      showToast(`Added Spot #${newId} (saved in this browser)`);
+      return;
+    }""",
+)
+js = js.replace(
+    "async function deleteLaneRoi(bayId) {",
+    """async function deleteLaneRoi(bayId) {
+    if (IS_STATIC) {
+      const lane = activeLane();
+      if (!lane) return;
+      lane._customDeleted = lane._customDeleted || [];
+      if (!lane._customDeleted.includes(bayId)) lane._customDeleted.push(bayId);
+      lane._customAdded = (lane._customAdded || []).filter((a) => a.id !== bayId);
+      lane.row_groups = lane.row_groups.map((rg) => {
+        const ids = rg.ids.filter((id) => id !== bayId);
+        return ids.length ? { label: rg.label.startsWith('Custom Added Spots') ? `Custom Added Spots (${ids.length})` : rg.label, ids } : null;
+      }).filter(Boolean);
+      lane.snapshots.forEach((s) => { s.bays = s.bays.filter((b) => b.id !== bayId); staticRecomputeLaneSnap(lane, s); });
+      staticApplySnapshot(lane, staticCursor[lane.id] || 0);
+      staticSaveRoiEdits();
+      if (state.selectedBayId === bayId) state.selectedBayId = null;
+      renderAll();
+      showToast(`Deleted Spot #${bayId} (saved in this browser)`);
+      return;
+    }""",
+)
+js = js.replace(
+    "async function resetLaneRois() {",
+    """async function resetLaneRois() {
+    if (IS_STATIC) {
+      const raw = JSON.parse(localStorage.getItem('parkpulse_roi_edits_v1') || '{}');
+      const lane = activeLane();
+      if (lane) delete raw[lane.id];
+      localStorage.setItem('parkpulse_roi_edits_v1', JSON.stringify(raw));
+      state.data = null;
+      await fetchState();
+      state.roiMode = null; state.selectedBayId = null;
+      syncRoiToolbar();
+      showToast('Restored default spots');
+      return;
+    }""",
+)
+js = js.replace(
+    "state.data.lanes.forEach((l) => staticApplySnapshot(l, 0));",
+    "state.data.lanes.forEach((l) => { staticApplyRoiEdits(l); staticApplySnapshot(l, 0); });",
+)
+js = js.replace(
     "function handleUploadFile(file) {",
     "function handleUploadFile(file) {\n    if (IS_STATIC) { $('uploadStatus').innerHTML = `<span class=\"badge badge-blue\">Custom photo upload runs in the local app (./start.sh) — this hosted demo shows all 17 verified real snapshots across Sitabuldi, Dharampeth &amp; Sadar.</span>`; return; }",
 )

@@ -175,6 +175,41 @@ class ParkPulseHandler(BaseHTTPRequestHandler):
                 res = STATE_MANAGER.analyze_upload(raw, body.get("filename", "upload.jpg"))
                 return self._send_json({"ok": True, "result": res, "meta": STATE_MANAGER.get_status_meta()})
 
+            if path == "/api/roi/add":
+                out = STATE_MANAGER.add_roi(
+                    lane_id=body.get("lane_id") or STATE_MANAGER.active_lane_id,
+                    polygon=body.get("polygon", []),
+                    compact_2w=bool(body.get("compact_2w", False)),
+                )
+                return self._send_json({**out, "meta": STATE_MANAGER.get_status_meta()})
+
+            if path == "/api/roi/delete":
+                out = STATE_MANAGER.delete_roi(
+                    lane_id=body.get("lane_id") or STATE_MANAGER.active_lane_id,
+                    bay_id=int(body["bay_id"]),
+                )
+                return self._send_json({**out, "meta": STATE_MANAGER.get_status_meta()})
+
+            if path == "/api/roi/reset":
+                out = STATE_MANAGER.reset_lane_rois(
+                    lane_id=body.get("lane_id") or STATE_MANAGER.active_lane_id,
+                )
+                return self._send_json({**out, "meta": STATE_MANAGER.get_status_meta()})
+
+            if path == "/api/upload/roi/add":
+                out = STATE_MANAGER.add_upload_roi(
+                    upload_id=body["upload_id"],
+                    polygon=body.get("polygon", []),
+                )
+                return self._send_json({**out, "meta": STATE_MANAGER.get_status_meta()})
+
+            if path == "/api/upload/roi/delete":
+                out = STATE_MANAGER.delete_upload_roi(
+                    upload_id=body["upload_id"],
+                    bay_id=int(body["bay_id"]),
+                )
+                return self._send_json({**out, "meta": STATE_MANAGER.get_status_meta()})
+
             if path == "/api/report":
                 lane_id = body.get("lane_id") or STATE_MANAGER.active_lane_id
                 bay_id = body.get("bay_id")

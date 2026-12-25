@@ -107,6 +107,16 @@
             </div>
           </div>
 
+          <div class="roi-toolbar">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="roi-btn" id="btnAddRoi">+ Add Spot</button>
+              <button type="button" class="roi-btn del-btn" id="btnDelRoi">− Delete Spot</button>
+              <button type="button" class="roi-btn" id="btnResetRoi" title="Restore original default spots for this lane">Reset Default</button>
+            </div>
+            <span class="mono" id="roiCountLabel" style="font-size:0.71rem;color:var(--text-dim);"></span>
+          </div>
+          <div class="roi-hint" id="roiHint"></div>
+
           <div class="camera-stage" id="cameraStage">
             <img id="cameraImg" src="" alt="Side-lane parking camera photo" />
             <svg id="cameraSvg" class="camera-svg-overlay" viewBox="0 0 1 1" preserveAspectRatio="none"></svg>
@@ -171,10 +181,13 @@
         <div class="card" id="selectedBayCard">
           <div class="card-header" style="margin-bottom:10px;">
             <div>
-              <div class="card-title">Spot Details</div>
+              <div class="card-title">Spot Details &amp; Explanation</div>
               <div class="card-subtitle">Tap any spot on the camera photo or 2D Parking Map</div>
             </div>
-            <span class="badge badge-blue mono" id="selBayBadge">Select a spot</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="badge badge-blue mono" id="selBayBadge">Select a spot</span>
+              <button type="button" class="roi-btn del-btn" id="btnDeleteSelected" style="display:none;">Delete Spot</button>
+            </div>
           </div>
           <div id="selBayBody" style="font-size:0.83rem;color:var(--text-muted);line-height:1.6;">
             Tap any green or red spot above to see its status, confidence level, vehicle fit, walking distance, and whether it stayed parked across multiple checks — all detected automatically.
@@ -363,8 +376,13 @@
               <div class="card-title">Uploaded Photo with Detected Spots</div>
               <div class="card-subtitle" id="uploadImgMeta">--</div>
             </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="roi-btn" id="btnUpAddRoi">+ Add Spot</button>
+              <button type="button" class="roi-btn del-btn" id="btnUpDelRoi">− Delete Spot</button>
+            </div>
           </div>
-          <div class="camera-stage">
+          <div class="roi-hint" id="uploadRoiHint"></div>
+          <div class="camera-stage" id="uploadStage">
             <img id="uploadPreviewImg" src="" alt="Uploaded parking photo" />
             <svg id="uploadPreviewSvg" class="camera-svg-overlay" viewBox="0 0 1 1" preserveAspectRatio="none"></svg>
           </div>

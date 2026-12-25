@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import queue
@@ -30,6 +31,9 @@ class ParkingStateManager:
         self.lock = threading.RLock()
         self.lanes_cfg = json.load(open(os.path.join(DATA_DIR, "lanes_config.json"), encoding="utf-8"))
         self.sample_frames = json.load(open(os.path.join(DATA_DIR, "sample_frames.json"), encoding="utf-8"))
+        # Preserve original default ROIs so operators can reset cleanly anytime
+        self._orig_lanes_cfg = copy.deepcopy(self.lanes_cfg)
+        self._orig_sample_frames = copy.deepcopy(self.sample_frames)
 
         self.interval_seconds = get_scan_interval()
         self.model_id = get_bedrock_model_id()
@@ -223,6 +227,318 @@ class ParkingStateManager:
             "unknown": unk,
         }
 
+    @staticmethod
+    def _build_consistent_summary(available: int, total: int, best_cluster: List[int]) -> str:
+        if total <= 0:
+            return "No parking spots configured yet — click '+ Add Spot' to draw one."
+        if available <= 0:
+            return f"All {total} mapped spots are currently occupied."
+        pct = round((available / float(total)) * 100.0, 1)
+        if len(best_cluster) >= 2:
+            preview = ", ".join(str(x) for x in best_cluster[:5])
+            suffix = "+" if len(best_cluster) > 5 else ""
+            return f"{available} of {total} spots open ({pct}% free) — best cluster: Spots {preview}{suffix} ({len(best_cluster)} together)."
+        return f"{available} of {total} spots open ({pct}% free) across mapped bays."
+
+    @staticmethod
+    def _reconcile_visibility(weather: str, raw_vis: str) -> str:
+        w = (weather or "").lower().strip()
+        rv = (raw_vis or "").lower().strip()
+        if w == "rainy":
+            return "rainy"
+        if w == "cloudy":
+            return "cloudy" if rv not in ("low_light", "rainy") else rv
+        if w == "sunny":
+            return "clear"
+        return rv or "clear"
+
+    @staticmethod
+    def _explain_bay(b: Dict[str, Any]) -> str:
+        bid = b.get("id")
+        st = b.get("status", "unknown")
+        conf = int(b.get("confidence", 0))
+        chk = b.get("check_status", "confirmed")
+        streak = int(b.get("stay_streak", 0))
+        custom = bool(b.get("custom_roi", False))
+        prefix = f"Spot #{bid}"
+        if custom and st == "unknown":
+            return f"{prefix} was just added — ready for the next automatic check."
+        if st == "available":
+            if chk == "double_checked":
+                return f"{prefix} shows empty pavement. First two checks differed (shade/angle), so a zoomed tie-breaker confirmed it FREE ({conf}%)."
+            return f"{prefix} shows clear empty pavement with no vehicle body inside ({conf}% confidence)."
+        if st == "occupied":
+            stay_note = f" Parked across {streak} checks straight (Long-Stay Watch)." if streak >= 4 else ""
+            if chk == "double_checked":
+                return f"{prefix} contains a parked vehicle. A zoomed tie-breaker resolved an earlier shadow/edge disagreement ({conf}%).{stay_note}"
+            return f"{prefix} contains a parked vehicle body inside the spot outline ({conf}% confidence).{stay_note}"
+        return f"{prefix} is currently being rechecked automatically."
+
+    def _save_roi_configs(self) -> None:
+        sf_path = os.path.join(DATA_DIR, "sample_frames.json")
+        lc_path = os.path.join(DATA_DIR, "lanes_config.json")
+        for path, data in ((sf_path, self.sample_frames), (lc_path, self.lanes_cfg)):
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, path)
+
+    @staticmethod
+    def _validate_polygon(polygon: Any) -> List[List[float]]:
+        if not isinstance(polygon, list) or len(polygon) < 3 or len(polygon) > 8:
+            raise ValueError("A parking spot needs 3 to 8 corner points.")
+        pts: List[List[float]] = []
+        for pt in polygon:
+            if not isinstance(pt, (list, tuple)) or len(pt) != 2:
+                raise ValueError("Invalid corner point format.")
+            x = round(max(0.0, min(1.0, float(pt[0]))), 4)
+            y = round(max(0.0, min(1.0, float(pt[1]))), 4)
+            pts.append([x, y])
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        if (max(xs) - min(xs)) < 0.01 or (max(ys) - min(ys)) < 0.01:
+            raise ValueError("Drawn spot is too small. Please outline the full parking bay.")
+        return pts
+
+    def _recompute_snapshot_metrics(self, lane_cfg: Dict[str, Any], snap: Dict[str, Any]) -> Dict[str, Any]:
+        bays = snap.get("bays", [])
+        avail = sum(1 for b in bays if b.get("status") == "available")
+        occ = sum(1 for b in bays if b.get("status") == "occupied")
+        tot = len(bays)
+        unk = tot - avail - occ
+        status_map = {int(b["id"]): b["status"] for b in bays}
+        best_cluster: List[int] = []
+        for rg in lane_cfg.get("row_groups", []):
+            run: List[int] = []
+            for bid in rg["ids"]:
+                if status_map.get(bid) == "available":
+                    run.append(bid)
+                    if len(run) > len(best_cluster):
+                        best_cluster = list(run)
+                else:
+                    run = []
+        for b in bays:
+            b["reason"] = self._explain_bay(b)
+
+        snap["available_count"] = avail
+        snap["occupied_count"] = occ
+        snap["total_count"] = tot
+        snap["unknown_count"] = unk
+        snap["occupancy_pct"] = round((occ / float(tot)) * 100.0, 1) if tot else 0.0
+        snap["avg_confidence"] = round(sum(float(b.get("confidence", 0)) for b in bays) / float(tot), 1) if tot else 0.0
+        snap["recommended_cluster"] = best_cluster
+        snap["visibility"] = self._reconcile_visibility(snap.get("weather", ""), snap.get("visibility", ""))
+        snap["scene_notes"] = self._build_consistent_summary(avail, tot, best_cluster)
+        snap["gt_eval"] = self._compute_ground_truth_eval(bays)
+        long_stay_ids = [int(b["id"]) for b in bays if int(b.get("stay_streak", 0)) >= 4]
+        double_chk = sum(1 for b in bays if b.get("check_status") == "double_checked")
+        confirmed = sum(1 for b in bays if b.get("check_status") == "confirmed" or int(b.get("confidence", 0)) >= 85)
+        snap["auto_alerts"] = {
+            "long_stay_count": len(long_stay_ids),
+            "long_stay_ids": long_stay_ids[:8],
+            "just_changed_count": sum(1 for b in bays if b.get("just_changed")),
+            "low_visibility": snap["visibility"] in ("rainy", "low_light"),
+            "double_checked_spots": double_chk,
+            "agreement_pct": round(confirmed / float(max(1, tot)) * 100.0, 1),
+        }
+        return snap
+
+    def add_roi(
+        self,
+        lane_id: str,
+        polygon: Any,
+        compact_2w: bool = False,
+        row_label: str = "Custom Added Spots",
+    ) -> Dict[str, Any]:
+        pts = self._validate_polygon(polygon)
+        with self.lock:
+            lane_cfg = self.get_lane_cfg(lane_id)
+            frames = self.sample_frames.get(lane_id, [])
+            if not frames:
+                raise ValueError(f"Unknown lane: {lane_id}")
+            existing_ids = {int(b["id"]) for fr in frames for b in fr["bays"]}
+            new_id = (max(existing_ids) + 1) if existing_ids else 1
+            new_bay_def = {"id": new_id, "polygon": pts, "gt_occupied": None, "custom_roi": True}
+            for fr in frames:
+                fr["bays"].append(copy.deepcopy(new_bay_def))
+                fr["gt_total"] = len(fr["bays"])
+            if compact_2w:
+                lane_cfg.setdefault("compact_ids", []).append(new_id)
+            # Add to row_groups so it shows immediately on the 2D Parking Map
+            target_rg = None
+            for rg in lane_cfg.get("row_groups", []):
+                if rg.get("label", "").startswith(row_label):
+                    target_rg = rg
+                    break
+            if target_rg is None:
+                target_rg = {"label": f"{row_label} (1)", "ids": [new_id]}
+                lane_cfg.setdefault("row_groups", []).append(target_rg)
+            else:
+                target_rg["ids"].append(new_id)
+                target_rg["label"] = f"{row_label} ({len(target_rg['ids'])})"
+            self._save_roi_configs()
+            cur_idx = self.lane_cursor.get(lane_id, 0) % len(frames)
+            cur_fr = frames[cur_idx]
+            model_to_use = self.model_id
+
+        # Immediately check the newly drawn spot on the current camera image for instant accuracy!
+        bay_entry = {
+            "id": new_id,
+            "status": "unknown",
+            "confidence": 80,
+            "vehicle_type": "none",
+            "polygon": pts,
+            "gt_occupied": None,
+            "compact_2w": bool(compact_2w),
+            "custom_roi": True,
+            "stay_streak": 0,
+            "just_changed": True,
+            "check_status": "confirmed",
+        }
+        try:
+            img_abs = os.path.join(BASE_DIR, cur_fr["image_path"])
+            check = classify_calibrated_bays(img_abs, [new_bay_def], model_id=model_to_use, mode="contact_sheet")
+            if check["bays"]:
+                cb = check["bays"][0]
+                bay_entry["status"] = cb["status"]
+                bay_entry["confidence"] = cb["confidence"]
+                bay_entry["vehicle_type"] = cb["vehicle_type"]
+                bay_entry["stay_streak"] = 1 if cb["status"] == "occupied" else 0
+                with self.lock:
+                    self.total_cost_usd += float(check["bedrock"]["cost_usd"])
+        except Exception as e:
+            print(f"[ROI ADD] Instant check deferred for spot #{new_id}: {e}")
+
+        with self.lock:
+            snap = self.lane_latest.get(lane_id)
+            if snap:
+                snap["bays"].append(bay_entry)
+                self._recompute_snapshot_metrics(lane_cfg, snap)
+            self._save_state()
+
+        if snap:
+            self._broadcast("scan_complete", {"lane_id": lane_id, "snapshot": snap})
+        return {"ok": True, "bay": bay_entry, "snapshot": snap}
+
+    def delete_roi(self, lane_id: str, bay_id: int) -> Dict[str, Any]:
+        bid = int(bay_id)
+        with self.lock:
+            lane_cfg = self.get_lane_cfg(lane_id)
+            frames = self.sample_frames.get(lane_id, [])
+            removed = False
+            for fr in frames:
+                before = len(fr["bays"])
+                fr["bays"] = [b for b in fr["bays"] if int(b["id"]) != bid]
+                if len(fr["bays"]) != before:
+                    removed = True
+                fr["gt_total"] = len(fr["bays"])
+            if not removed:
+                raise KeyError(f"Spot #{bid} not found in {lane_id}")
+            if "compact_ids" in lane_cfg:
+                lane_cfg["compact_ids"] = [i for i in lane_cfg["compact_ids"] if int(i) != bid]
+            new_groups = []
+            for rg in lane_cfg.get("row_groups", []):
+                ids = [i for i in rg["ids"] if int(i) != bid]
+                if ids:
+                    if rg.get("label", "").startswith("Custom Added Spots"):
+                        rg["label"] = f"Custom Added Spots ({len(ids)})"
+                    rg["ids"] = ids
+                    new_groups.append(rg)
+            lane_cfg["row_groups"] = new_groups
+            self._save_roi_configs()
+
+            snap = self.lane_latest.get(lane_id)
+            if snap:
+                snap["bays"] = [b for b in snap["bays"] if int(b["id"]) != bid]
+                self._recompute_snapshot_metrics(lane_cfg, snap)
+            self._save_state()
+
+        if snap:
+            self._broadcast("scan_complete", {"lane_id": lane_id, "snapshot": snap})
+        return {"ok": True, "deleted_id": bid, "snapshot": snap}
+
+    def reset_lane_rois(self, lane_id: str) -> Dict[str, Any]:
+        with self.lock:
+            orig_frames = self._orig_sample_frames.get(lane_id)
+            orig_cfg = next((l for l in self._orig_lanes_cfg["lanes"] if l["id"] == lane_id), None)
+            if not orig_frames or not orig_cfg:
+                raise KeyError(f"Unknown lane: {lane_id}")
+            self.sample_frames[lane_id] = copy.deepcopy(orig_frames)
+            for idx, l in enumerate(self.lanes_cfg["lanes"]):
+                if l["id"] == lane_id:
+                    self.lanes_cfg["lanes"][idx] = copy.deepcopy(orig_cfg)
+                    break
+            self._save_roi_configs()
+            self.lane_latest.pop(lane_id, None)
+            self._save_state()
+        snap = self.scan_lane(lane_id, advance=False, reason="reset_rois")
+        return {"ok": True, "snapshot": snap}
+
+    def add_upload_roi(self, upload_id: str, polygon: Any) -> Dict[str, Any]:
+        pts = self._validate_polygon(polygon)
+        with self.lock:
+            up = next((u for u in self.custom_uploads if u.get("upload_id") == upload_id), None)
+            if not up:
+                raise KeyError("Uploaded photo not found.")
+            existing_ids = {int(b["id"]) for b in up.get("bays", [])}
+            new_id = (max(existing_ids) + 1) if existing_ids else 1
+            save_name = os.path.basename(up["image_url"])
+            img_abs = os.path.join(UPLOAD_DIR, save_name)
+            model_to_use = self.model_id
+
+        bay_entry = {
+            "id": new_id,
+            "status": "unknown",
+            "confidence": 80,
+            "vehicle_type": "none",
+            "polygon": pts,
+            "gt_occupied": None,
+            "custom_roi": True,
+        }
+        try:
+            check = classify_calibrated_bays(img_abs, [{"id": new_id, "polygon": pts}], model_id=model_to_use, mode="contact_sheet")
+            if check["bays"]:
+                cb = check["bays"][0]
+                bay_entry["status"] = cb["status"]
+                bay_entry["confidence"] = cb["confidence"]
+                bay_entry["vehicle_type"] = cb["vehicle_type"]
+                with self.lock:
+                    self.total_cost_usd += float(check["bedrock"]["cost_usd"])
+        except Exception as e:
+            print(f"[UPLOAD ROI ADD] Check deferred for spot #{new_id}: {e}")
+        bay_entry["reason"] = self._explain_bay(bay_entry)
+
+        with self.lock:
+            up["bays"].append(bay_entry)
+            self._recompute_upload_metrics(up)
+            self._save_state()
+        return {"ok": True, "bay": bay_entry, "result": up}
+
+    def delete_upload_roi(self, upload_id: str, bay_id: int) -> Dict[str, Any]:
+        bid = int(bay_id)
+        with self.lock:
+            up = next((u for u in self.custom_uploads if u.get("upload_id") == upload_id), None)
+            if not up:
+                raise KeyError("Uploaded photo not found.")
+            up["bays"] = [b for b in up.get("bays", []) if int(b["id"]) != bid]
+            self._recompute_upload_metrics(up)
+            self._save_state()
+        return {"ok": True, "deleted_id": bid, "result": up}
+
+    def _recompute_upload_metrics(self, up: Dict[str, Any]) -> None:
+        bays = up.get("bays", [])
+        avail = sum(1 for b in bays if b.get("status") == "available")
+        occ = sum(1 for b in bays if b.get("status") == "occupied")
+        tot = len(bays)
+        up["available_count"] = avail
+        up["occupied_count"] = occ
+        up["total_count"] = tot
+        up["occupancy_pct"] = round((occ / float(tot)) * 100.0, 1) if tot else 0.0
+        up["avg_confidence"] = round(sum(float(b.get("confidence", 0)) for b in bays) / float(tot), 1) if tot else 0.0
+        up["scene_notes"] = self._build_consistent_summary(avail, tot, [])
+        for b in bays:
+            b["reason"] = self._explain_bay(b)
+
     def scan_lane(
         self,
         lane_id: str,
@@ -367,8 +683,8 @@ class ParkingStateManager:
                 "unknown_count": res["unknown_count"],
                 "occupancy_pct": res["occupancy_pct"],
                 "avg_confidence": res["avg_confidence"],
-                "scene_notes": res["scene_notes"],
-                "visibility": res["visibility"],
+                "scene_notes": self._build_consistent_summary(res["available_count"], res["total_count"], best_cluster),
+                "visibility": self._reconcile_visibility(fr["weather"], res["visibility"]),
                 "recommended_cluster": best_cluster,
                 "bays": res["bays"],
                 "auto_alerts": auto_alerts,
@@ -377,6 +693,7 @@ class ParkingStateManager:
                 "gt_eval": gt_eval,
                 "bedrock": res["bedrock"],
             }
+            self._recompute_snapshot_metrics(lane_cfg, snap)
 
             with self.lock:
                 self.lane_latest[lane_id] = snap
@@ -440,11 +757,12 @@ class ParkingStateManager:
                 "total_count": res["total_count"],
                 "occupancy_pct": res["occupancy_pct"],
                 "avg_confidence": res["avg_confidence"],
-                "scene_notes": res["scene_notes"],
+                "scene_notes": self._build_consistent_summary(res["available_count"], res["total_count"], []),
                 "visibility": res["visibility"],
                 "bays": res["bays"],
                 "bedrock": res["bedrock"],
             }
+            self._recompute_upload_metrics(result)
             with self.lock:
                 self.custom_uploads.append(result)
                 self.custom_uploads = self.custom_uploads[-10:]

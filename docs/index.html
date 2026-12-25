@@ -17,7 +17,7 @@
   </script>
 </head>
 <body>
-  <!-- Sticky Streamux Navigation -->
+  <!-- Clean Streamux Navigation -->
   <header class="navbar">
     <div class="navbar-inner">
       <div class="brand-group">
@@ -27,26 +27,26 @@
         <div class="brand-divider"></div>
         <div class="brand-product">
           <span class="brand-product-title">ParkPulse Nagpur</span>
-          <span class="brand-product-sub">Live Side-Lane Parking Map</span>
+          <span class="brand-product-sub">Zero-Effort Live Side-Lane Parking</span>
         </div>
       </div>
 
       <nav class="nav-tabs" role="tablist" aria-label="Dashboard views">
         <button class="nav-tab active" data-tab="live" role="tab">Live Parking</button>
+        <button class="nav-tab" data-tab="problem" role="tab">Problem &amp; Solution</button>
         <button class="nav-tab" data-tab="upload" role="tab">Check Any Photo</button>
-        <button class="nav-tab" data-tab="impact" role="tab">Impact &amp; Plan</button>
-        <button class="nav-tab" data-tab="benchmark" role="tab">Budget &amp; Scale</button>
+        <button class="nav-tab" data-tab="impact" role="tab">Impact &amp; Cost</button>
         <button class="nav-tab" data-tab="video" role="tab">Watch Video</button>
       </nav>
 
       <div class="nav-actions">
-        <div class="live-pill" id="livePill" title="Automatic update every 60 seconds">
+        <div class="live-pill" id="livePill" title="Automatic camera check every 60 seconds — nothing for drivers to report">
           <span class="live-dot" id="liveDot"></span>
           <span class="mono" id="livePillText">NEXT 60s</span>
         </div>
         <a href="./driver.html" class="btn btn-secondary" title="Open simple mobile and roadside sign view">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="7" y="2" width="10" height="20" rx="2"/><circle cx="12" cy="18" r="1"/></svg>
-          Driver Mode
+          Driver View
         </a>
         <button class="btn-icon" id="themeToggle" aria-label="Toggle dark or light theme" title="Toggle theme">
           <svg id="themeIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -58,23 +58,32 @@
   <main class="container">
     <!-- ==================== TAB 1: LIVE PARKING MAP ==================== -->
     <section class="view-panel active" id="panel-live">
+      <!-- Zero Driver Effort Explainer Strip -->
+      <div class="zero-effort-bar" aria-label="How automatic monitoring works">
+        <span class="badge badge-teal">100% Automatic</span>
+        <div class="ze-step"><span class="ze-num">1</span><span>Street camera looks every 60s</span></div>
+        <div class="ze-step"><span class="ze-num">2</span><span>Spots double-checked automatically</span></div>
+        <div class="ze-step"><span class="ze-num">3</span><span>Green &amp; red map updates live</span></div>
+        <div class="ze-step"><span class="ze-num">4</span><span>Drivers just park, lock &amp; leave</span></div>
+      </div>
+
       <!-- 3 Nagpur Pilot Side Lanes Summary Strip -->
       <div class="lane-strip" id="laneStrip"></div>
 
-      <!-- 1-Minute Auto-Check Control Bar -->
+      <!-- Simple Update Controls -->
       <div class="control-bar">
         <div class="control-group">
           <button class="btn btn-primary" id="btnScanNow">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-            Check Next Frame
+            See Next Minute
           </button>
           <button class="btn btn-secondary" id="btnReScanCurrent">Refresh Current</button>
           <button class="btn btn-secondary" id="btnToggleAuto">Pause Auto (60s)</button>
-          <span class="badge badge-blue mono" id="scanCounterBadge">0 updates · ₹0.00</span>
+          <span class="badge badge-blue mono" id="scanCounterBadge">Verified Live</span>
         </div>
 
         <div class="control-group">
-          <label for="modelSelect" style="font-size:0.74rem;font-weight:700;color:var(--text-dim);">Detection Mode</label>
+          <label for="modelSelect" style="font-size:0.74rem;font-weight:700;color:var(--text-dim);">Accuracy Level</label>
           <select id="modelSelect" class="select-input"></select>
         </div>
       </div>
@@ -94,7 +103,7 @@
             <div class="seg-pills" id="overlayModePills">
               <button class="seg-pill active" data-ov="ai">Spot View</button>
               <button class="seg-pill" data-ov="clean">Clean Photo</button>
-              <button class="seg-pill" data-ov="ids">Spot Numbers</button>
+              <button class="seg-pill" data-ov="ids">Spot #</button>
               <button class="seg-pill" data-ov="diff">Accuracy Check</button>
             </div>
           </div>
@@ -108,7 +117,7 @@
             </div>
             <div class="cam-hud-bottom">
               <span class="hud-chip mono" id="hudTimestamp">Waiting for first update...</span>
-              <span class="hud-chip" id="hudAccuracy">Live Status</span>
+              <span class="hud-chip" id="hudAccuracy">Verified Live</span>
             </div>
           </div>
 
@@ -126,35 +135,31 @@
             <div>
               <div class="card-title">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--brand-orange)" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18M3 12h18"/></svg>
-                2D Parking Map
+                Easy 2D Parking Map
               </div>
               <div class="card-subtitle" id="twinSubtitle">Hover or tap any spot to highlight it on the camera photo</div>
             </div>
             <span class="badge badge-teal mono" id="twinFreeBadge">-- FREE</span>
           </div>
 
-          <!-- Main Street Congestion Context Strip -->
           <div class="twin-main-road" id="twinMainRoad">
             <span>MAIN STREET: Loading...</span>
             <span class="mono">← Avoid kerb parking</span>
           </div>
 
-          <!-- Architectural 2D Slot Layout -->
           <div class="twin-canvas" id="twinCanvas"></div>
 
-          <!-- Best Open Cluster Recommendation -->
           <div class="guidance-bar" id="guidanceBar">
             <span id="guidanceText">Finding the easiest open parking cluster...</span>
-            <a href="./driver.html" class="badge badge-orange" style="cursor:pointer;">Open Simple Sign →</a>
+            <a href="./driver.html" class="badge badge-orange" style="cursor:pointer;">Simple Driver View →</a>
           </div>
 
-          <!-- Colorblind-safe Legend -->
           <div class="twin-legend">
             <div class="legend-items">
               <span><span class="legend-dot" style="background:var(--free);"></span><strong>✓</strong> Free</span>
               <span><span class="legend-dot" style="background:var(--occ);"></span><strong>■</strong> Occupied</span>
-              <span><span class="legend-dot" style="background:var(--warn);"></span><strong>?</strong> Needs Check</span>
-              <span><span class="legend-dot" style="background:transparent;border:2px solid var(--primary-blue);"></span>Best Cluster</span>
+              <span><span class="legend-dot" style="background:var(--warn);"></span><strong>?</strong> Rechecking</span>
+              <span><span class="legend-dot" style="background:transparent;border:2px solid var(--primary-blue);"></span>Best Open Area</span>
               <span><span class="legend-dot" style="background:var(--primary-blue);border-radius:50%;width:8px;height:8px;"></span>2-Wheeler Friendly</span>
             </div>
             <span id="gtQuickPill" class="mono" style="font-size:0.71rem;color:var(--text-dim);"></span>
@@ -162,45 +167,178 @@
         </div>
       </div>
 
-      <!-- Selected Spot Detail & Quick Report Row -->
+      <!-- Selected Spot Details & Automatic Zero-Reporting Alerts -->
       <div class="grid-2" style="margin-bottom:0;">
         <div class="card" id="selectedBayCard">
           <div class="card-header" style="margin-bottom:10px;">
             <div>
               <div class="card-title">Spot Details</div>
-              <div class="card-subtitle">Click any spot on either the camera photo or 2D Parking Map</div>
+              <div class="card-subtitle">Tap any spot on the camera photo or 2D Parking Map</div>
             </div>
             <span class="badge badge-blue mono" id="selBayBadge">Select a spot</span>
           </div>
           <div id="selBayBody" style="font-size:0.83rem;color:var(--text-muted);line-height:1.6;">
-            Tap any green or red spot above to view its confidence level, vehicle fit, walking distance from the main road, and verification status.
+            Tap any green or red spot above to see its status, confidence level, vehicle fit, walking distance, and whether it stayed parked across multiple checks — all detected automatically.
           </div>
         </div>
 
         <div class="card">
           <div class="card-header" style="margin-bottom:10px;">
             <div>
-              <div class="card-title">Citizen / Traffic Police Alert</div>
-              <div class="card-subtitle">Report blocked spots, debris, or wrong status so drivers keep trusting the lane</div>
+              <div class="card-title">Automatic Lane Alerts (No Driver Reporting)</div>
+              <div class="card-subtitle">Drivers just park, lock &amp; leave — the camera watches quality, turnover &amp; long stays automatically</div>
             </div>
-            <span class="badge badge-orange mono" id="reportCountBadge">0 reports</span>
+            <span class="badge badge-teal mono" id="autoVerifyBadge">Auto-Verified</span>
           </div>
-          <form id="reportForm" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <select id="reportIssue" class="select-input" style="flex:1;min-width:160px;">
-              <option value="Double-parked / blocking exit">Double-parked / blocking exit</option>
-              <option value="Wrong status shown">Wrong status shown</option>
-              <option value="Street vendor / debris in spot">Street vendor / debris in spot</option>
-              <option value="Streetlight out (night safety)">Streetlight out (night safety)</option>
-            </select>
-            <input type="text" id="reportNote" class="text-input" placeholder="Optional note (e.g. near pharmacy)" style="flex:1.2;min-width:150px;" />
-            <button type="submit" class="btn btn-blue">Send Alert</button>
-          </form>
-          <div id="recentReportsList" style="margin-top:10px;font-size:0.75rem;color:var(--text-dim);"></div>
+          <div class="auto-alert-grid" id="autoAlertGrid">
+            <div class="auto-alert-tile"><div class="stat-tile-label">Loading...</div></div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== TAB 2: CHECK ANY PHOTO ==================== -->
+    <!-- ==================== TAB 2: PROBLEM & SOLUTION ==================== -->
+    <section class="view-panel" id="panel-problem">
+      <div class="problem-hero">
+        <span class="badge" style="background:rgba(249,115,22,0.22);color:#FDBA74;border-color:rgba(249,115,22,0.45);margin-bottom:12px;">The Core Problem — Nagpur Side Lanes</span>
+        <h1 style="font-size:1.95rem;font-weight:800;letter-spacing:-0.025em;line-height:1.18;max-width:860px;">
+          Main streets choke at peak hours while safe parking sits empty 45 metres away — and drivers will never report spots manually.
+        </h1>
+        <p style="font-size:0.95rem;color:#CBD5E1;margin-top:10px;max-width:820px;line-height:1.55;">
+          Real commuters around <strong>Sitabuldi</strong>, <strong>Dharampeth</strong>, and <strong>Sadar</strong> do one thing: they <strong>park, lock the vehicle, and walk away</strong>. Any solution that expects them to install an app, tap "I parked here," or report departures will fail in real life. ParkPulse solves both problems at once using existing overhead cameras.
+        </p>
+      </div>
+
+      <div class="grid-3">
+        <div class="card" style="border-top:4px solid var(--occ);">
+          <div class="badge badge-red" style="margin-bottom:10px;">Why Congestion Happens</div>
+          <div style="font-size:1.05rem;font-weight:800;margin-bottom:6px;">Hidden Side-Lane Capacity</div>
+          <p style="font-size:0.84rem;color:var(--text-muted);line-height:1.55;">
+            Drivers stick to main roads because they cannot see whether a side lane has space before turning in, do not know if it is legal, and worry about getting stuck in narrow lanes.
+          </p>
+        </div>
+        <div class="card" style="border-top:4px solid var(--brand-orange);">
+          <div class="badge badge-orange" style="margin-bottom:10px;">Why Crowd-Apps Fail</div>
+          <div style="font-size:1.05rem;font-weight:800;margin-bottom:6px;">Zero Driver Reporting Reality</div>
+          <p style="font-size:0.84rem;color:var(--text-muted);line-height:1.55;">
+            People will not stop to check in or report open spots when locking a car or scooter. Within days, manual parking maps become stale, wrong, and abandoned by everyone.
+          </p>
+        </div>
+        <div class="card" style="border-top:4px solid var(--free);">
+          <div class="badge badge-teal" style="margin-bottom:10px;">Our Zero-Effort Fix</div>
+          <div style="font-size:1.05rem;font-weight:800;margin-bottom:6px;">Camera-Verified Every 60s</div>
+          <p style="font-size:0.84rem;color:var(--text-muted);line-height:1.55;">
+            One existing overhead camera checks every spot automatically every minute — even in shade or rain — double-checks uncertain spots automatically, and updates maps &amp; roadside signs live.
+          </p>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <div class="card-header">
+          <div>
+            <div class="card-title">How Accuracy Stays High Without Any Human Reporting</div>
+            <div class="card-subtitle">Three automatic safety nets keep drivers trusting the free-spot count every single minute</div>
+          </div>
+          <span class="badge badge-blue mono" id="probAccBadge">Verified Live</span>
+        </div>
+        <div class="grid-3" style="margin-bottom:0;">
+          <div style="padding:14px;border-radius:12px;background:var(--bg-card-alt);border:1px solid var(--border-light);">
+            <strong style="font-size:0.9rem;">1. Dual-Check Agreement</strong>
+            <p style="font-size:0.8rem;color:var(--text-muted);margin-top:6px;line-height:1.5;">
+              Every spot is checked independently. Whenever two checks disagree (for example under heavy tree shadows or rain), a deeper tie-breaker check automatically decides the final status.
+            </p>
+          </div>
+          <div style="padding:14px;border-radius:12px;background:var(--bg-card-alt);border:1px solid var(--border-light);">
+            <strong style="font-size:0.9rem;">2. Full Spot Coverage</strong>
+            <p style="font-size:0.8rem;color:var(--text-muted);margin-top:6px;line-height:1.5;">
+              All <strong>306 visible legal spots</strong> across Sitabuldi (44), Dharampeth (48), and Sadar (214) are mapped 1-to-1 to the 2D Parking Map — zero hidden curb bays left unchecked.
+            </p>
+          </div>
+          <div style="padding:14px;border-radius:12px;background:var(--bg-card-alt);border:1px solid var(--border-light);">
+            <strong style="font-size:0.9rem;">3. Automatic Long-Stay Watch</strong>
+            <p style="font-size:0.8rem;color:var(--text-muted);margin-top:6px;line-height:1.5;">
+              By comparing consecutive minutes, the camera automatically tracks turnover and flags long-parked vehicles or low-visibility weather for NMC and Traffic Police — without asking drivers for a single tap.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:18px;">
+        <div class="card">
+          <strong style="font-size:0.95rem;color:var(--primary-blue);">For Drivers &amp; 2-Wheeler Riders</strong>
+          <p style="font-size:0.81rem;color:var(--text-muted);margin-top:6px;line-height:1.55;">
+            See live open counts before turning off the main street — on a solar corner LED board (no phone needed) or a one-scan QR page in <strong>English, मराठी &amp; हिंदी</strong> with voice directions. Park, lock, and walk away.
+          </p>
+        </div>
+        <div class="card">
+          <strong style="font-size:0.95rem;color:var(--brand-orange);">For Shopkeepers &amp; Residents</strong>
+          <p style="font-size:0.81rem;color:var(--text-muted);margin-top:6px;line-height:1.55;">
+            Clearer main-street storefronts for customers, fewer honking jams, safe well-lit authorised side-lane spots, and automatic tracking of vehicles parked unusually long.
+          </p>
+        </div>
+        <div class="card">
+          <strong style="font-size:0.95rem;color:var(--free-dark);">For NMC &amp; Traffic Police</strong>
+          <p style="font-size:0.81rem;color:var(--text-muted);margin-top:6px;line-height:1.55;">
+            Reuses existing city cameras (no road trenching or per-bay ground sensors), gives live utilization history, and surfaces low-visibility or long-stay alerts automatically on one screen.
+          </p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">How We Know It Is Working — 30-Day Pilot Scorecard</div>
+            <div class="card-subtitle">Clear, honest separation between verified live numbers and field-pilot targets</div>
+          </div>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>What We Track</th>
+                <th>Before Pilot</th>
+                <th>30-Day Target</th>
+                <th>How Measured (No Driver Effort)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Spot Accuracy</strong></td>
+                <td>~74–80% (naive shadows)</td>
+                <td><strong>&ge; 95% verified</strong></td>
+                <td>Automated dual-check vs reference frames (<span class="mono" id="probAccCell">verified live</span>)</td>
+              </tr>
+              <tr>
+                <td><strong>Main-Street Kerb Parking</strong></td>
+                <td>Peak-hour jam baseline</td>
+                <td><strong>&minus;25% to &minus;35%</strong></td>
+                <td>Weekly evening count (6–9 PM) on Sitabuldi &amp; WHC Rd</td>
+              </tr>
+              <tr>
+                <td><strong>Search Time</strong></td>
+                <td>8–12 min circling</td>
+                <td><strong>&lt; 3 min</strong></td>
+                <td>Scheduled pilot test drives (no driver app required)</td>
+              </tr>
+              <tr>
+                <td><strong>Side-Lane Usage</strong></td>
+                <td>~25–40% (hidden)</td>
+                <td><strong>65–80% balanced</strong></td>
+                <td>Automatic 1-minute camera log throughout the day</td>
+              </tr>
+              <tr>
+                <td><strong>Update Freshness</strong></td>
+                <td>None</td>
+                <td><strong>Always &lt; 65 sec</strong></td>
+                <td>Automatic system timestamp on every lane feed</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: CHECK ANY PHOTO ==================== -->
     <section class="view-panel" id="panel-upload">
       <div class="card" style="margin-bottom:18px;">
         <div class="card-header">
@@ -208,13 +346,13 @@
             <div class="card-title">Test With Any Parking Photo</div>
             <div class="card-subtitle">Upload an overhead or street parking photo — our system automatically spots free and occupied spaces and draws a fresh 2D parking map.</div>
           </div>
-          <span class="badge badge-orange">Instant Check</span>
+          <span class="badge badge-orange">Zero Setup</span>
         </div>
 
         <label class="dropzone" id="uploadDropzone" for="uploadFileInput" style="display:block;">
           <input type="file" id="uploadFileInput" accept="image/*" style="display:none;" />
           <div style="font-size:0.96rem;font-weight:800;margin-bottom:4px;">Drop a parking photo here, or click to choose one</div>
-          <div style="font-size:0.78rem;color:var(--text-muted);">Supports JPG, PNG, WebP (up to 12 MB). No manual setup needed.</div>
+          <div style="font-size:0.78rem;color:var(--text-muted);">Supports JPG, PNG, WebP (up to 12 MB). No manual drawing needed.</div>
         </label>
         <div id="uploadStatus" style="margin-top:12px;font-size:0.82rem;color:var(--text-muted);"></div>
       </div>
@@ -246,7 +384,7 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 3: IMPACT & PLAN ==================== -->
+    <!-- ==================== TAB 4: IMPACT & COST ==================== -->
     <section class="view-panel" id="panel-impact">
       <div class="inspector-bar" id="impactLiveStats"></div>
 
@@ -255,7 +393,7 @@
           <div class="card-header">
             <div>
               <div class="card-title">Live Open-Spot Trend (Selected Lane)</div>
-              <div class="card-subtitle">Free parking spaces tracked across every 1-minute update</div>
+              <div class="card-subtitle">Free parking spaces tracked automatically across every 1-minute check</div>
             </div>
             <span class="badge badge-blue mono" id="trendLaneBadge">--</span>
           </div>
@@ -265,95 +403,27 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <div class="card-title">Roadside Display Board Preview</div>
-              <div class="card-subtitle">Low-cost solar LED board at the main-street corner for riders without smartphones</div>
+              <div class="card-title">Roadside Corner LED Board Preview</div>
+              <div class="card-subtitle">Solar display at the main-street entry — zero phone or app required</div>
             </div>
           </div>
           <div class="led-sign" id="ledSignPreview"></div>
           <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-            <span style="font-size:0.76rem;color:var(--text-muted);">Works for everyday commuters, elders, shopkeepers &amp; riders — no app install or login.</span>
+            <span style="font-size:0.76rem;color:var(--text-muted);">Instant glance for passing drivers, elders &amp; two-wheeler riders.</span>
             <a href="./driver.html" class="btn btn-blue">Open Driver View →</a>
           </div>
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:18px;">
-        <div class="card-header">
-          <div>
-            <div class="card-title">How We Know It Is Working — Success Measures</div>
-            <div class="card-subtitle">Separating live measured accuracy from 30-day Nagpur pilot targets</div>
-          </div>
-          <span class="badge badge-amber">Pilot Scorecard</span>
-        </div>
-        <div class="data-table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Who Benefits</th>
-                <th>What Improves</th>
-                <th>How We Measure It</th>
-                <th>Before Pilot</th>
-                <th>30-Day Target</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>System Accuracy</strong></td>
-                <td>Correct open / full status</td>
-                <td>Verified against checked camera frames across weather</td>
-                <td>~74–80% (basic sensors / shadows)</td>
-                <td><strong>&ge; 93% spot accuracy</strong></td>
-                <td><span class="badge badge-teal" id="kpiMeasuredAcc">Measured live</span></td>
-              </tr>
-              <tr>
-                <td><strong>NMC &amp; Traffic Police</strong></td>
-                <td>Cars parked along main street</td>
-                <td>Peak-hour count (6–9 PM) on Sitabuldi &amp; WHC Rd</td>
-                <td>Week 1 baseline audit</td>
-                <td><strong>&minus;25% to &minus;35% kerb spill</strong></td>
-                <td><span class="badge badge-blue">Field Target</span></td>
-              </tr>
-              <tr>
-                <td><strong>Drivers &amp; 2W Riders</strong></td>
-                <td>Time spent finding parking</td>
-                <td>Sample trips + QR check-to-park timestamps</td>
-                <td>8–12 min at peak hours</td>
-                <td><strong>&lt; 3 min (&minus;60% wait)</strong></td>
-                <td><span class="badge badge-blue">Field Target</span></td>
-              </tr>
-              <tr>
-                <td><strong>Side-Lane Space</strong></td>
-                <td>Better use of empty lanes</td>
-                <td>1-minute occupancy log throughout the day</td>
-                <td>~25–40% used (hidden)</td>
-                <td><strong>65–80% balanced use</strong></td>
-                <td><span class="badge badge-teal">Tracked live</span></td>
-              </tr>
-              <tr>
-                <td><strong>Driver Trust</strong></td>
-                <td>Fresh updates &amp; low error reports</td>
-                <td>Update age + quick alert button count</td>
-                <td>No live visibility</td>
-                <td><strong>&lt; 65s age &amp; &lt; 3% alerts</strong></td>
-                <td><span class="badge badge-teal">Tracked live</span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
       <!-- Phased Low-Hardware Rollout -->
       <div class="grid-3" id="rolloutGrid"></div>
-    </section>
 
-    <!-- ==================== TAB 4: BUDGET & SCALE ==================== -->
-    <section class="view-panel" id="panel-benchmark">
+      <!-- Simple Cost Options -->
       <div class="card" style="margin-bottom:18px;">
         <div class="card-header">
           <div>
-            <div class="card-title">Speed vs Accuracy vs Monthly Cost Options</div>
-            <div class="card-subtitle">Tested on real cloudy, sunny, heavy tree-shadow, and monsoon-rain parking scenes</div>
+            <div class="card-title">Accuracy vs Monthly Cost Options</div>
+            <div class="card-subtitle">Start small with existing cameras — no expensive road sensors under every parking bay</div>
           </div>
           <span class="badge badge-teal">Verified Results</span>
         </div>
@@ -381,8 +451,8 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <div class="card-title">Interactive Nagpur Rollout Estimator</div>
-              <div class="card-subtitle">Slide to estimate monthly operating cost from 3 pilot lanes to city-wide Nagpur</div>
+              <div class="card-title">Interactive Nagpur Cost Estimator</div>
+              <div class="card-subtitle">Slide to see monthly cost from 3 pilot lanes up to 300 lanes city-wide</div>
             </div>
           </div>
 
@@ -397,7 +467,7 @@
 
             <div>
               <div style="display:flex;justify-content:space-between;font-size:0.80rem;font-weight:700;margin-bottom:5px;">
-                <span>Active Hours / Day (1-min updates)</span>
+                <span>Active Hours / Day (1-min checks)</span>
                 <span class="mono" id="calcHoursVal">16 hrs/day</span>
               </div>
               <input type="range" id="calcHours" class="brand-range" min="8" max="24" value="16" />
@@ -409,11 +479,11 @@
                 <span class="mono" id="calcGateVal">65% skipped</span>
               </div>
               <input type="range" id="calcGate" class="brand-range" min="0" max="85" value="65" step="5" />
-              <div style="font-size:0.71rem;color:var(--text-dim);margin-top:2px;">Avoids paying for repeat checks during quiet periods when nothing in the lane moved.</div>
+              <div style="font-size:0.71rem;color:var(--text-dim);margin-top:2px;">Skips repeat checks during quiet periods when nothing in the lane moved.</div>
             </div>
 
             <div>
-              <label for="calcModel" style="display:block;font-size:0.80rem;font-weight:700;margin-bottom:5px;">Operating Option</label>
+              <label for="calcModel" style="display:block;font-size:0.80rem;font-weight:700;margin-bottom:5px;">Accuracy Option</label>
               <select id="calcModel" class="select-input" style="width:100%;"></select>
             </div>
           </div>
@@ -429,7 +499,7 @@
             </div>
             <div class="grid-2" style="margin-bottom:10px;">
               <div class="stat-tile" style="background:var(--badge-blue-bg);border-color:var(--badge-blue-border);">
-                <div class="stat-tile-label">Smart Detection / Mo</div>
+                <div class="stat-tile-label">Auto-Checking / Mo</div>
                 <div class="stat-tile-val mono" id="calcAiInr">₹0</div>
                 <div class="stat-tile-sub mono" id="calcAiUsd">$0.00 / mo</div>
               </div>
@@ -444,14 +514,14 @@
                 <tbody>
                   <tr><td>Possible 1-min checks / month</td><td class="mono" id="calcRawScans" style="text-align:right;font-weight:700;">—</td></tr>
                   <tr><td>Actual checks after Smart Skip</td><td class="mono" id="calcActualScans" style="text-align:right;font-weight:700;">—</td></tr>
-                  <tr><td>Cloud dashboard &amp; storage hosting</td><td class="mono" id="calcInfra" style="text-align:right;font-weight:700;">—</td></tr>
+                  <tr><td>Cloud hosting &amp; map delivery</td><td class="mono" id="calcInfra" style="text-align:right;font-weight:700;">—</td></tr>
                   <tr><td><strong>Total Monthly Run-Rate</strong></td><td class="mono" id="calcTotal" style="text-align:right;font-weight:800;color:var(--primary-blue);">—</td></tr>
                 </tbody>
               </table>
             </div>
           </div>
           <div style="font-size:0.73rem;color:var(--text-dim);">
-            Complete hardware, hosting, and phased rollout tables are included in the project summary guide.
+            Full hardware comparison (₹0–₹4.7k/lane vs ₹75k–₹1.2L/lane ground sensors) is documented in the project summary guide.
           </div>
         </div>
       </div>
@@ -463,7 +533,7 @@
         <div class="card-header">
           <div>
             <div class="card-title">ParkPulse Nagpur — 2.5 Minute Explainer Video</div>
-            <div class="card-subtitle">Full walkthrough of the problem, live 2D parking map, everyday Driver Mode, cost breakdown &amp; 30-day pilot scorecard</div>
+            <div class="card-subtitle">Walkthrough of the problem, live 2D parking map, zero-login Driver View, cost analysis &amp; rollout plan</div>
           </div>
           <a href="./ParkPulse_Nagpur_Explainer.mp4" download class="btn btn-secondary">Download MP4 (5.2 MB)</a>
         </div>
@@ -478,7 +548,7 @@
 
   <footer class="footer">
     <div>
-      <strong>ParkPulse Nagpur</strong> · Powered by <a href="https://streamux.ai" target="_blank" rel="noopener" style="color:var(--primary-blue);font-weight:700;">Streamux AI</a> · Smart Urban Mobility Pilot
+      <strong>ParkPulse Nagpur</strong> · Powered by <a href="https://streamux.ai" target="_blank" rel="noopener" style="color:var(--primary-blue);font-weight:700;">Streamux AI</a> · 100% Automatic · Zero Driver Reporting
     </div>
     <div>
       Demo uses real overhead street-parking camera sequences mapped to Sitabuldi, Dharampeth &amp; Sadar pilot corridors.

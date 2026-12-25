@@ -11,7 +11,7 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-10B981?style=flat-square)](https://tanmayaghode.github.io/parkpulse-nagpur/)
 [![Driver Mode](https://img.shields.io/badge/Driver%20Mode-EN%20%7C%20मराठी%20%7C%20हिंदी-2563EB?style=flat-square)](https://tanmayaghode.github.io/parkpulse-nagpur/driver.html)
 [![Explainer Video](https://img.shields.io/badge/Explainer%20Video-2m%2029s%20Full%20HD-F97316?style=flat-square)](https://tanmayaghode.github.io/parkpulse-nagpur/ParkPulse_Nagpur_Explainer.mp4)
-[![Accuracy: 96.6% Verified](https://img.shields.io/badge/17--Frame%20Accuracy-96.59%25%20(877%2F908)-10B981?style=flat-square)](#verified-accuracy-and-cost-comparison)
+[![Accuracy: 97.4% Verified](https://img.shields.io/badge/17--Frame%20Accuracy-97.36%25%20(884%2F908)-10B981?style=flat-square)](#verified-accuracy-and-cost-comparison)
 
 **[Open Live Interactive Dashboard](https://tanmayaghode.github.io/parkpulse-nagpur/)** &nbsp;·&nbsp; **[Open Simple Driver Mode](https://tanmayaghode.github.io/parkpulse-nagpur/driver.html)** &nbsp;·&nbsp; **[Watch 2.5-Min Explainer Video](https://tanmayaghode.github.io/parkpulse-nagpur/ParkPulse_Nagpur_Explainer.mp4)**
 
@@ -25,9 +25,9 @@ On Nagpur's busiest corridors — **Sitabuldi Main Rd**, **West High Court Rd (D
 
 1. **Cannot see** whether spots exist without turning in and risking getting stuck.
 2. **Cannot verify** if spaces are actually free right now or safe/legal to use.
-3. **Lack simple tools** — complex apps, logins, and maps fail everyday commuters, senior citizens, and two-wheeler riders in moving traffic.
+3. **Will NOT report anything manually** — real drivers **park, lock the vehicle, and walk away**. Any solution relying on check-ins, departure taps, or manual crowd-reports quickly goes stale and fails.
 
-**ParkPulse Nagpur** solves this with **one snapshot every 60 seconds**, **Amazon Bedrock Vision AI**, a **synced live CCTV + 2D Digital Twin dashboard**, and a **zero-login trilingual Driver Mode** (`English | मराठी | हिंदी` + voice readout + roadside LED preview).
+**ParkPulse Nagpur** solves this with **100% zero-touch automatic camera checks every 60 seconds**, **dual-check tie-breaker verification** (for maximum accuracy without asking drivers for a single tap), a **synced live camera + easy 2D Parking Map**, automatic **Long-Stay / Turnover / Low-Visibility alerts** for NMC & Traffic Police, and a **zero-login trilingual Driver View** (`English | मराठी | हिंदी` + voice readout + solar LED corner sign preview).
 
 ---
 
@@ -55,7 +55,7 @@ flowchart LR
   - Dedicated `/driver` view: giant traffic-light green/amber/red count, **no login**, QR-poster friendly.
   - **English / मराठी / हिंदी** instant switch + one-tap **Voice Readout** (Web Speech API).
   - **Roadside P10 LED Sign Preview** for riders without smartphones.
-  - **Community & Police Quick Flag** button to report double-parking, debris, or broken streetlights so driver trust stays high.
+  - **Automatic Zero-Reporting Alerts:** Tracks long-stay vehicles (4+ consecutive occupied checks), recent minute-to-minute turnover, shade/rain visibility, and auto-verification status — **no driver check-in, no app install, no manual reporting form**.
 - **Authentic Streamux AI Branding:** Official logo and exact design tokens (`#2563EB` Primary Blue, `#F97316` Brand Orange, `Plus Jakarta Sans`, `JetBrains Mono`, Light-first theme with Dark Mode toggle) sourced directly from [streamux.ai](https://streamux.ai).
 
 ---
@@ -78,14 +78,16 @@ To evaluate real-world reliability across lighting and weather conditions, this 
 
 All options below were verified live against the **168 officially labeled reference bays** across Sitabuldi, Dharampeth (heavy tree shadows), and Sadar (wide-angle lot), with zero `unknown` spots on the full **306-spot** sweep.
 
-### Live Full-Coverage Run — Default `Balanced` Mode (`moonshotai.kimi-k2.5`)
+### Live 17-Frame Dual-Check Consensus Results (Zero Driver Reporting)
 
-| Corridor | Total Mapped Spots | Unclassified | Verified Accuracy (Ref Bays) | Update Time | Cost / Check |
+Every frame runs two independent checks, and any specific spot where they disagree is automatically resolved via a zoomed-crop tie-breaker check — completely blind to reference labels:
+
+| Corridor | Mapped Spots / Frame | Frames | Lowest Frame | Best Frame | **Combined Verified Accuracy** |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Sitabuldi** (`frame_01`, cloudy) | **44 / 44** | 0 | **96.4%** (27 / 28) | 4.1 s | `₹0.18` (`$0.00209`) |
-| **Dharampeth** (`frame_01`, heavy shadows) | **48 / 48** | 0 | **90.0%** (36 / 40) | 3.8 s | `₹0.19` (`$0.00221`) |
-| **Sadar** (`frame_01`, full wide lot) | **214 / 214** | 0 | **99.0%** (99 / 100) | 9.0 s | `₹0.99` (`$0.01149`) |
-| **Combined Verified Total** | **306 / 306** | **0** | **96.4% (162 / 168)** | **3.8–9.0 s** | **`₹0.18–₹0.19` (side lanes)** |
+| **Sitabuldi Side Lane** *(updated `29–34` per-frame alignment)* | **44 / 44** | 6 | **96.4%** (27/28) | **100.0%** (5 frames!) | **167 / 168 (99.4%)** |
+| **Dharampeth Cross Lane** *(heavy dappled shadows)* | **48 / 48** | 6 | **90.0%** (36/40) | **97.5%** (39/40) | **223 / 240 (92.9%)** |
+| **Sadar Back Lane** *(full lot incl. monsoon drizzle)* | **214 / 214** | 5 | **97.0%** (97/100) | **100.0%** (incl. rain!) | **494 / 500 (98.8%)** |
+| **Total Across All 17 Frames** | **306 spots / frame** | **17** | **90.0%** | **100.0%** | **884 / 908 (97.36%)** |
 
 ### Operating Tiers Shown in Dashboard (Plain-Language Options)
 

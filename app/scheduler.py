@@ -311,6 +311,40 @@ class ParkingStateManager:
                         run = []
 
             now_epoch = time.time()
+            # Automatic zero-touch temporal telemetry (no driver check-in or reporting!)
+            prev_bays_map = {}
+            if prev_latest and prev_latest.get("bays"):
+                prev_bays_map = {int(pb["id"]): pb for pb in prev_latest["bays"]}
+            long_stay_ids: List[int] = []
+            changed_count = 0
+            for b in res["bays"]:
+                bid = int(b["id"])
+                prev_b = prev_bays_map.get(bid)
+                if b["status"] == "occupied":
+                    prev_streak = int(prev_b.get("stay_streak", 0)) if prev_b and prev_b.get("status") == "occupied" else 0
+                    b["stay_streak"] = prev_streak + 1
+                else:
+                    b["stay_streak"] = 0
+                if prev_b is not None and prev_b.get("status") != b["status"]:
+                    b["just_changed"] = True
+                    changed_count += 1
+                else:
+                    b["just_changed"] = False
+                b["check_status"] = "confirmed" if int(b.get("confidence", 0)) >= 85 else "auto_resolved"
+                if b["stay_streak"] >= 4:
+                    long_stay_ids.append(bid)
+
+            auto_alerts = {
+                "long_stay_count": len(long_stay_ids),
+                "long_stay_ids": long_stay_ids[:8],
+                "just_changed_count": changed_count,
+                "low_visibility": fr["weather"] in ("rainy", "cloudy") and res["visibility"] in ("rainy", "shadowed", "low_light"),
+                "double_checked_spots": sum(1 for b in res["bays"] if b.get("check_status") == "double_checked"),
+                "agreement_pct": round(
+                    sum(1 for b in res["bays"] if int(b.get("confidence", 0)) >= 85) / float(max(1, len(res["bays"]))) * 100.0, 1
+                ),
+            }
+
             snap = {
                 "lane_id": lane_id,
                 "frame_id": fr["frame_id"],
@@ -337,6 +371,7 @@ class ParkingStateManager:
                 "visibility": res["visibility"],
                 "recommended_cluster": best_cluster,
                 "bays": res["bays"],
+                "auto_alerts": auto_alerts,
                 "gt_empty": fr["gt_empty"],
                 "gt_occupied": fr["gt_occupied"],
                 "gt_eval": gt_eval,

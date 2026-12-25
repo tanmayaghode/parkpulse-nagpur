@@ -336,6 +336,33 @@ def classify_calibrated_bays(
     }
 
 
+def _recover_spaces_from_text(text: str) -> List[Dict[str, Any]]:
+    """Recover valid space entries if a vision response slightly truncates or drops a comma."""
+    recovered: List[Dict[str, Any]] = []
+    # Match compact array rows: [x1, y1, x2, y2, "a"|"o", 90, "c"|"t"|"n"]
+    for m in re.finditer(
+        r"\[\s*(0?\.\d+|1(?:\.0+)?|0)\s*,\s*(0?\.\d+|1(?:\.0+)?|0)\s*,\s*(0?\.\d+|1(?:\.0+)?|0)\s*,\s*(0?\.\d+|1(?:\.0+)?|0)\s*,\s*\"([aAoO])\"(?:\s*,\s*(\d{1,3}))?(?:\s*,\s*\"([a-z_]+)\")?\s*\]",
+        text,
+    ):
+        recovered.append(
+            {
+                "box": [float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4))],
+                "status": "available" if m.group(5).lower() == "a" else "occupied",
+                "confidence": int(m.group(6)) if m.group(6) else 85,
+                "vehicle_type": {"c": "car", "t": "two_wheeler", "n": "none"}.get((m.group(7) or "").lower(), "none" if m.group(5).lower() == "a" else "car"),
+            }
+        )
+    if recovered:
+        return recovered
+    # Fallback: match verbose {"box":[...]} objects
+    for m in re.finditer(r"\{[^{}]*\"box\"\s*:\s*\[[^\]]+\][^{}]*\}", text):
+        try:
+            recovered.append(json.loads(m.group(0)))
+        except Exception:
+            continue
+    return recovered
+
+
 def detect_uncalibrated_image(
     image_path: str,
     model_id: Optional[str] = None,
@@ -348,41 +375,70 @@ def detect_uncalibrated_image(
 
     system_text = (
         "You are an expert computer vision system for smart urban parking detection (Streamux AI). "
-        "Detect clearly visible legal parking spaces (both empty and occupied) in the uploaded CCTV or street photo. "
-        "Return STRICT valid JSON only with normalized bounding boxes in [0, 1] image coordinates."
+        "Detect clearly visible legal parking spaces (BOTH empty/available and occupied) in the uploaded photo. "
+        "Respond with STRICT compact JSON only."
     )
     prompt_text = (
-        "Analyze this parking area / side-lane image and locate up to 36 clearly visible parking spaces "
-        "(include BOTH empty/available spaces and occupied spaces).\n"
-        "For each space provide normalized box [x1, y1, x2, y2] in 0.0–1.0 coordinates where (0,0) is top-left.\n"
-        "Return STRICT JSON exactly matching:\n"
-        '{"spaces":[{"id":1,"status":"available"|"occupied","box":[x1,y1,x2,y2],"confidence":0-100,"vehicle_type":"none"|"car"|"two_wheeler"}],"notes":"short summary","visibility":"good|shadowed|rainy|low_light"}'
+        "Locate up to 40 clearly visible parking spaces in this image (include BOTH empty and occupied spaces).\n"
+        "Use normalized coordinates [x1, y1, x2, y2] in 0.0-1.0 where (0,0) is top-left.\n"
+        "Return STRICT compact JSON only (no prose, no markdown):\n"
+        '{"sp":[[x1,y1,x2,y2,"a"|"o",conf_0_100,"n"|"c"|"t"]],"notes":"short summary","visibility":"good|shadowed|rainy|low_light"}\n'
+        'Where "a"=available/empty, "o"=occupied, "n"=none, "c"=car, "t"=two_wheeler.'
     )
 
+    chosen = model_id or get_bedrock_model_id()
+    max_toks = 4200 if "kimi-k3" in chosen else 3600
     raw_text, meta = _call_bedrock_converse(
         image_bytes=img_bytes,
         prompt_text=prompt_text,
         model_id=model_id,
         system_text=system_text,
-        max_tokens=2200,
+        max_tokens=max_toks,
+        timeout=90,
     )
-    parsed = _extract_json_block(raw_text)
-    spaces = parsed.get("spaces", [])
+
+    parsed: Dict[str, Any] = {}
+    spaces: List[Any] = []
+    try:
+        parsed = _extract_json_block(raw_text)
+        spaces = parsed.get("sp") or parsed.get("spaces") or []
+    except Exception:
+        spaces = _recover_spaces_from_text(raw_text)
+        parsed = {"notes": "Detected spaces recovered from partial response", "visibility": "good"}
 
     bays_result: List[Dict[str, Any]] = []
     avail = 0
     occ = 0
     conf_sum = 0.0
-    for idx, sp in enumerate(spaces[:40], start=1):
-        box = sp.get("box", [])
+    for idx, sp in enumerate(spaces[:45], start=1):
+        if isinstance(sp, list) and len(sp) >= 5:
+            box = sp[:4]
+            st_raw = str(sp[4]).lower().strip()
+            conf_raw = sp[5] if len(sp) >= 6 else 82
+            vt_raw = str(sp[6]).lower().strip() if len(sp) >= 7 else ""
+            vt_map = {"n": "none", "c": "car", "t": "two_wheeler", "none": "none", "car": "car", "two_wheeler": "two_wheeler"}
+            vt = vt_map.get(vt_raw, "none" if st_raw.startswith(("a", "e", "f")) else "car")
+        elif isinstance(sp, dict):
+            box = sp.get("box", [])
+            st_raw = str(sp.get("status", "")).lower().strip()
+            conf_raw = sp.get("confidence", 80)
+            vt = str(sp.get("vehicle_type", "none" if st_raw.startswith(("a", "e", "f")) else "car")).lower()
+        else:
+            continue
+
         if not isinstance(box, list) or len(box) != 4:
             continue
-        x1, y1, x2, y2 = [max(0.0, min(1.0, float(v))) for v in box]
+        try:
+            x1, y1, x2, y2 = [max(0.0, min(1.0, float(v))) for v in box]
+        except Exception:
+            continue
         if x2 <= x1 + 0.01 or y2 <= y1 + 0.01:
             continue
-        st = "available" if str(sp.get("status", "")).lower().startswith(("a", "e", "f")) else "occupied"
-        conf = max(0, min(100, int(round(float(sp.get("confidence", 80))))))
-        vt = str(sp.get("vehicle_type", "none" if st == "available" else "car")).lower()
+        st = "available" if st_raw.startswith(("a", "e", "f")) else "occupied"
+        try:
+            conf = max(0, min(100, int(round(float(conf_raw)))))
+        except Exception:
+            conf = 82
         if st == "available":
             avail += 1
         else:

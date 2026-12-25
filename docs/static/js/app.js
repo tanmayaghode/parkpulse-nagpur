@@ -696,11 +696,19 @@
     if (file) handleUploadFile(file);
   });
   fi.addEventListener('change', () => {
-    if (fi.files && fi.files[0]) handleUploadFile(fi.files[0]);
+    if (fi.files && fi.files[0]) {
+      const chosen = fi.files[0];
+      fi.value = '';
+      handleUploadFile(chosen);
+    }
   });
 
   function handleUploadFile(file) {
     if (IS_STATIC) { $('uploadStatus').innerHTML = `<span class="badge badge-blue">Custom photo upload runs in the local app (./start.sh) — this hosted demo shows all 17 verified real snapshots across Sitabuldi, Dharampeth &amp; Sadar.</span>`; return; }
+    if (file.size > 12 * 1024 * 1024) {
+      $('uploadStatus').innerHTML = '<span class="badge badge-red">Photo is larger than 12 MB. Please choose a smaller image.</span>';
+      return;
+    }
     $('uploadStatus').innerHTML = `<span class="badge badge-orange">Checking ${esc(file.name)} for open parking spots...</span>`;
     const reader = new FileReader();
     reader.onload = async () => {
@@ -717,7 +725,7 @@
         $('uploadStatus').innerHTML = `<span class="badge badge-teal">Found ${d.result.total_count} parking spots (${d.result.available_count} free)</span>`;
         await fetchState();
       } catch (e) {
-        $('uploadStatus').innerHTML = `<span class="badge badge-red">Could not analyze image. Please try another photo.</span>`;
+        $('uploadStatus').innerHTML = `<span class="badge badge-red">Could not analyze image (${esc(e.message || 'server offline')}). Make sure the local app is running via ./start.sh.</span>`;
       }
     };
     reader.readAsDataURL(file);

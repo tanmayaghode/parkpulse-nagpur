@@ -190,6 +190,7 @@ class ParkPulseHandler(BaseHTTPRequestHandler):
 
             self.send_error(HTTPStatus.NOT_FOUND, "Not found")
         except Exception as e:
+            print(f"[ERROR] POST {path}: {e}")
             return self._send_json({"error": str(e)}, 500)
 
 
